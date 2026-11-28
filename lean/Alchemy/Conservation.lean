@@ -250,6 +250,78 @@ theorem stepA_conserves_invariants {α : Type} [DecidableEq α]
   | axSplice _ _ _ _ _ _ _ _ => exact ⟨rfl, rfl⟩
   | axLoop _ _ _ _ _ _ _ _ => exact ⟨rfl, rfl⟩
 
+/-- Read the newly initiated cut from the actual elementary transition. -/
+def initiated (u v : MllVessel α) : List (MllFormula α) :=
+  if v.conclusions.length < u.conclusions.length then v.cuts.take 1 else []
+
+def cutCost (f : MllFormula α) := f.leaves + 2*f.gates
+def pending (fs : List (MllFormula α)) := (fs.map cutCost).sum
+
+private theorem pending_append (xs ys : List (MllFormula α)) :
+    pending (xs++ys) = pending xs + pending ys := by simp [pending,List.sum_append]
+
+private theorem pending_cons (f : MllFormula α) (fs : List (MllFormula α)) :
+    pending (f::fs) = cutCost f + pending fs := rfl
+
+theorem stepA_work {u v : MllVessel α} (h : StepA u v) :
+    v.conclusions.length + 2*(initiated u v).length = u.conclusions.length ∧
+    v.size + pending u.cuts + pending (initiated u v) ≤ u.size + pending v.cuts := by
+  cases h with
+  | initiate | initiateSwap =>
+    simp only [initiated,List.length_append,List.length_cons,size]
+    rw [ite_eq_left (by omega)]
+    simp [pending,List.sum_cons]; omega
+  | anniTensor | anniPar =>
+    simp [initiated,size,cutCost,MllFormula.leaves,MllFormula.gates,pending]
+    omega
+  | axSplice _ _ _ lit _ _ _ hg | axLoop _ _ _ lit _ _ _ hg =>
+    have hl := lit.gates_add_one
+    simp [initiated,size,cutCost,hg,pending]
+    omega
+
+/-- The labels are collected from the elementary execution, including loops. -/
+inductive ReductionTrace : MllVessel α → List (MllFormula α) → MllVessel α → Prop where
+  | nil (v) : ReductionTrace v [] v
+  | step {u v w fs} : StepA u v → ReductionTrace v fs w →
+      ReductionTrace u (initiated u v ++ fs) w
+
+theorem ReductionTrace.work {u v : MllVessel α} {cuts} (tr : ReductionTrace u cuts v) :
+    v.conclusions.length+2*cuts.length = u.conclusions.length ∧
+    v.size + pending u.cuts + pending cuts ≤ u.size + pending v.cuts := by
+  induction tr with
+  | nil => simp [pending]
+  | step h _ ih =>
+    have := stepA_work h
+    rw [List.length_append,pending_append]
+    constructor <;> omega
+
+theorem cutCost_exact (f : MllFormula α) : cutCost f = 3*f.leaves-2 := by
+  have := f.gates_add_one
+  unfold cutCost; omega
+
+/-- Closing all initiated cuts spends at least 3ℓ−2 units per cut, including
+    any extra loop losses. Both extinction bounds follow on actual traces. -/
+theorem closed_ruleA_bound {u v : MllVessel α} {cuts} (tr : ReductionTrace u cuts v)
+    (hu : u.cuts=[]) (hv : v.cuts=[]) :
+    v.conclusions.length+2*cuts.length = u.conclusions.length ∧
+    v.size + (cuts.map (fun f => 3*f.leaves-2)).sum ≤ u.size ∧
+    cuts.length ≤ min u.size (u.conclusions.length/2) := by
+  obtain ⟨ports,cost⟩ := tr.work
+  rw [hu,hv] at cost
+  have lower (fs : List (MllFormula α)) : fs.length ≤ pending fs := by
+    induction fs with
+    | nil => exact Nat.le_refl _
+    | cons f fs ih =>
+      rw [pending_cons,List.length_cons]
+      have := f.leaves_pos
+      unfold cutCost
+      omega
+  have each := lower cuts
+  change v.size + 0 + pending cuts ≤ u.size + 0 at cost
+  have eq : pending cuts = (cuts.map (fun f => 3*f.leaves-2)).sum := by
+    rw [pending,show @cutCost α = (fun f => 3*f.leaves-2) from funext cutCost_exact]
+  exact ⟨ports,by omega, Nat.le_min.mpr ⟨by omega,by omega⟩⟩
+
 end MllVessel
 
 /-! ## 3. Theorem 2: Fontana's Figure 7 Rule (Rule B) and the Water-Lock Theorem -/
@@ -420,7 +492,6 @@ end Fig7Example
 
 /-! ### General Water-Lock Theorem for Fontana's Figure 7 Rule -/
 
--- FIG7 PROOFS
 
 structure Site (f : MllFormula α) (g : Forest α) (a : ProofNetMol α) : Prop where
   wf : WellFormed a
@@ -745,6 +816,83 @@ theorem fig7_conservation [DecidableEq α] {f : MllFormula α} {g d : Forest α}
     count _, by simpa [axLinks,literals,List.countP_append] using hl.countP_eq Prod.snd,
     count _, count _⟩
 
+/-- Reading every wire once in each direction permutes the finite address space. -/
+theorem mate_permutation {a : ProofNetMol α} (wf : a.WellFormed) :
+    ((List.range (width a.conclusions)).map a.mate).Perm (List.range (width a.conclusions)) := by
+  have inv {i} (hi : i < width a.conclusions) : a.mate (a.mate i) = i := (wf.2 ⟨i,hi⟩).2.1
+  have nd : ((List.range (width a.conclusions)).map a.mate).Nodup := by
+    apply List.pairwise_map.mpr
+    apply List.nodup_range.imp_of_mem
+    intro i j hi hj ne eq
+    exact ne ((inv (List.mem_range.mp hi)).symm.trans ((congrArg a.mate eq).trans (inv (List.mem_range.mp hj))))
+  apply (List.perm_ext_iff_of_nodup nd List.nodup_range).mpr
+  intro k
+  simp only [List.mem_map,List.mem_range]
+  constructor
+  · rintro ⟨i,hi,rfl⟩; exact (wf.2 ⟨i,hi⟩).1
+  · intro hk; exact ⟨a.mate k,(wf.2 ⟨k,hk⟩).1,inv hk⟩
+
+/-- The additive positive-end statistic is exactly half the actual wire table. -/
+theorem axLinks_exact {a : ProofNetMol α} (wf : a.WellFormed) : 2*a.axLinks = a.partner.length := by
+  let n := width a.conclusions
+  let xs := literals a.conclusions
+  let sign := fun i => ((a.lit i).map Prod.snd).getD false
+  have tab : (List.range n).map sign = xs.map Prod.snd := by
+    apply List.ext_getElem (by simp [xs,n])
+    intro i hi hj
+    simp only [List.getElem_map,List.getElem_range]
+    have h : i < xs.length := by simpa using hj
+    simp [sign,lit,← show xs = literals a.conclusions from rfl,List.getElem?_eq_getElem h]
+  have flip {i : Nat} (hi : i < n) : sign (a.mate i) = !sign i := by
+    have hl := (wf.2 ⟨i,hi⟩).2.2.2
+    change a.lit (a.mate i) = (a.lit i).map dualLit at hl
+    have ib : i < xs.length := by simpa [xs,n] using hi
+    change ((a.lit (a.mate i)).map Prod.snd).getD false = _
+    rw [hl]
+    simp [sign,lit,← show xs = literals a.conclusions from rfl,List.getElem?_eq_getElem ib,dualLit]
+  have perm := (mate_permutation wf).map sign
+  have eq : ((List.range n).map a.mate).map sign = ((List.range n).map sign).map (!·) := by
+    rw [List.map_map,List.map_map]
+    exact List.map_congr_left fun i hi => flip (List.mem_range.mp hi)
+  change (((List.range n).map a.mate).map sign).Perm ((List.range n).map sign) at perm
+  rw [eq,tab] at perm
+  have counts := perm.countP_eq id
+  simp only [List.countP_map,Function.id_comp] at counts
+  have partition := List.length_eq_countP_add_countP Prod.snd (l := xs)
+  have neg : xs.countP (fun z => !z.2) = xs.countP Prod.snd := counts
+  change 2*xs.countP Prod.snd = a.partner.length
+  rw [wf.1,← literals_length]
+  change 2*xs.countP Prod.snd = xs.length
+  have eqn : xs.length = xs.countP Prod.snd + xs.countP (fun z => !z.2) := by simpa using partition
+  omega
+
+/-- Discarding the detached cut trees gives the ordinary cut product on an
+    external-head cut. Its losses are computed from the two input matchings. -/
+theorem ruleA_primary_decay [DecidableEq α] {f : MllFormula α} {g d : Forest α}
+    {a b : ProofNetMol α} (s : Site f g a) (t : Site f.dual d b) :
+    ∃ p, fig7SpliceHead f a b = some (p,etaIdentity f) ∧
+      a.conclusions.length+b.conclusions.length = p.conclusions.length+2 ∧
+      a.axLinks+b.axLinks = p.axLinks+f.leaves ∧
+      a.tensorGates+b.tensorGates = p.tensorGates+f.gates ∧
+      a.parGates+b.parGates = p.parGates+f.gates ∧
+      (a.axLinks+a.tensorGates+a.parGates) + (b.axLinks+b.tensorGates+b.parGates) =
+        (p.axLinks+p.tensorGates+p.parGates) + (3*f.leaves-2) := by
+  let p := primary f.leaves g d a b
+  have ha := axLinks_exact s.wf
+  have hb := axLinks_exact t.wf
+  have hp := axLinks_exact (primary_wellFormed s t)
+  rw [s.size] at ha
+  rw [t.size,MllFormula.dual_leaves] at hb
+  change 2*p.axLinks = (tabulate _ _).length at hp
+  rw [tabulate_length] at hp
+  have ax : a.axLinks+b.axLinks = p.axLinks+f.leaves := by omega
+  have gates := f.tensor_add_par_eq_gates
+  have ht : a.tensorGates+b.tensorGates = p.tensorGates+f.gates := by
+    simp [tensorGates,s.head,t.head,p,primary,List.sum_append,MllFormula.dual_tensorCount]; omega
+  have hr : a.parGates+b.parGates = p.parGates+f.gates := by
+    simp [parGates,s.head,t.head,p,primary,List.sum_append,MllFormula.dual_parCount]; omega
+  exact ⟨p,s.fire t,by simp [s.head,t.head,p,primary]; omega,ax,ht,hr,by have := f.gates_add_one; omega⟩
+
 theorem rotate_inverse {g d : Forest α} {a : ProofNetMol α}
     (h : a.conclusions = g++d) (wf : a.WellFormed) :
     rotate d g (rotate g d a) = a := by
@@ -933,6 +1081,52 @@ theorem fig7_water_lock_bound [DecidableEq α] {k : Nat} {u v : List (ProofNetMo
     have := ub (z := v)
     omega
 
+/-- Every legal reordering of two adjacent blocks transports the signed matching. -/
+theorem rotate_wellFormed {g d : Forest α} {a : ProofNetMol α}
+    (hc : a.conclusions = g++d) (wf : a.WellFormed) : (rotate g d a).WellFormed := by
+  let b := rotate g d a
+  have lapp (u v : Forest α) : literals (u++v) = literals u ++ literals v := List.flatMap_append ..
+  have pol {i : Nat} (hi : i < width g + width d) :
+      b.lit (shift (width g) (width d) i) = a.lit i := by
+    simp only [b,rotate,lit,hc,lapp]
+    by_cases h : i < width g
+    · simp [shift,h,List.getElem?_append_left]
+    · have hj : i-width g < width d := by omega
+      simp [shift,h,List.getElem?_append_left,List.getElem?_append_right,Nat.le_of_not_lt h,hj]
+  apply wf_of_edges (by simp [rotate])
+  intro j hj
+  change j < width (d++g) at hj
+  rw [width_append] at hj
+  let i := shift (width d) (width g) j
+  have hi := shift_lt hj
+  have ij : shift (width g) (width d) i = j := unshift hj
+  obtain ⟨hb,inv,_,hd⟩ := wf.2 ⟨i,by simpa [hc] using hi⟩
+  change a.mate i < width a.conclusions at hb
+  rw [hc,width_append] at hb
+  change b.mate j < width (d++g) ∧ b.mate (b.mate j) = j ∧ b.lit (b.mate j) = (b.lit j).map dualLit
+  rw [← ij,rotate_mate hi,rotate_mate hb,width_append,pol hb,pol hi]
+  exact ⟨shift_lt hb,congrArg _ inv,hd⟩
+
+/-- Select any conclusion as the next head. The selected suffix stays in order
+    and its old prefix moves to the end, carrying all its incident wires. -/
+theorem select_conclusion {a : ProofNetMol α} {pre post : Forest α} {f : MllFormula α}
+    (hc : a.conclusions = pre ++ f::post) (wf : a.WellFormed) (rest : List (ProofNetMol α)) :
+    let b := rotate pre (f::post) a
+    b.conclusions = f :: (post++pre) ∧ b.WellFormed ∧ VesselEquiv (a::rest) (b::rest) := by
+  refine ⟨rfl,rotate_wellFormed hc wf,?_⟩
+  cases pre with
+  | nil =>
+    have equal : rotate [] (f::post) a = a := by
+      apply table_ext (by simpa [rotate] using hc.symm) (by simp [rotate,wf.1,hc])
+      intro i hi
+      simp [rotate] at hi
+      change (tabulate _ _).getD i 0 = _
+      rw [tabulate_read _ _ (by simpa using hi)]
+      simp [shift,hi]
+    rw [equal]; exact .refl _
+  | cons x xs =>
+    exact .rotate ⟨⟨x,f,xs,post,hc,rfl,(rotate_inverse hc wf).symm⟩⟩
+
 /-! ## Hydrolysis at a selected partition and ordered crossing wires -/
 
 /-- Left endpoints of the cut wires in head-leaf order, relative to the left forest. -/
@@ -1076,6 +1270,33 @@ theorem Fig7Event.reverse [DecidableEq α] {u v : List (ProofNetMol α)}
   obtain ⟨hp,hw⟩ := Prod.mk.inj (Option.some.inj h)
   exact ⟨hp ▸ hw ▸ fig7_hydrolysis_roundtrip e.left e.right,e.output.symm,e.input.symm⟩
 
+/-- Recover the selected, external-facing heads from a successful machine call. -/
+theorem sites_of_splice [DecidableEq α] {f : MllFormula α} {a b p w : ProofNetMol α}
+    (ha : a.WellFormed) (hb : b.WellFormed) (run : fig7SpliceHead f a b = some (p,w)) :
+    ∃ g d, Site f g a ∧ Site f.dual d b := by
+  unfold fig7SpliceHead at run
+  split at run
+  · rename_i x g y d hx hy
+    split at run
+    · rename_i guard
+      obtain ⟨rfl,rfl,_,_,ex,ey⟩ := guard
+      exact ⟨g,d,⟨ha,hx,ex⟩,⟨hb,hy,by simpa [MllFormula.dual_leaves] using ey⟩⟩
+    · contradiction
+  · contradiction
+
+/-- Exact converse at the graph level. Quantifying over the split and the
+    ordered crossing wires forgets precisely the site choice needed by hydrolysis. -/
+theorem ester_iff_hydrolysis [DecidableEq α] {f : MllFormula α} {a b p w : ProofNetMol α} :
+    (a.WellFormed ∧ b.WellFormed ∧ fig7SpliceHead f a b = some (p,w)) ↔
+    ∃ g d ends, fig7Hydrolyze f g d ends p w = some (a,b) := by
+  constructor
+  · rintro ⟨ha,hb,run⟩
+    obtain ⟨g,d,s,t⟩ := sites_of_splice ha hb run
+    rw [s.fire t] at run
+    obtain ⟨rfl,rfl⟩ := Prod.mk.inj (Option.some.inj run)
+    exact ⟨_,_,_,fig7_hydrolysis_roundtrip s t⟩
+  · rintro ⟨_,_,_,run⟩; exact hydrolysis_sound run
+
 /-! ## Integer equilibrium weights on selected reversible reaction channels -/
 
 def gibbsWeight [DecidableEq α] (p q : Nat) (v : List (ProofNetMol α)) :=
@@ -1090,39 +1311,45 @@ private theorem balance_of_gain [DecidableEq α] {u v : List (ProofNetMol α)}
   rw [split, Nat.pow_add, gain, Nat.pow_add]
   ac_rfl
 
+theorem Fig7Event.nondecreasing [DecidableEq α] {u v : List (ProofNetMol α)} (e : Fig7Event u v) :
+    countEta u ≤ countEta v := by
+  by_cases h : VesselEquiv u v
+  · exact Nat.le_of_eq h.statistics.2
+  · have := e.water_gain h; omega
+
 /-- Forward and reverse are per selected channel. Usually j=1. Two noncanonical
-    matchings can also cancel to water, producing j=2 and rates p² and q². -/
+    matchings can also cancel to water, producing j=2 and rates p² and q².
+    Exchanges and identity collisions have j=0 and unit rates in both directions. -/
 inductive ReversibleFig7 [DecidableEq α] (p q : Nat) :
     List (ProofNetMol α) → List (ProofNetMol α) → Nat → Nat → Prop where
-  | ester {u v} (e : Fig7Event u v) (hc : ¬ VesselEquiv u v) :
+  | ester {u v} (_e : Fig7Event u v) :
     ReversibleFig7 p q u v (p^(countEta v-countEta u)) (q^(countEta v-countEta u))
-  | hydro {u v} (e : Fig7Event u v) (hc : ¬ VesselEquiv u v)
+  | hydro {u v} (e : Fig7Event u v)
       (run : fig7Hydrolyze e.f e.g e.d (tips e.f.leaves e.a) e.p e.w = some (e.a,e.b)) :
     ReversibleFig7 p q v u (q^(countEta v-countEta u)) (p^(countEta v-countEta u))
 
 theorem ReversibleFig7.reverse [DecidableEq α] {p q r s : Nat} {u v : List (ProofNetMol α)}
     (h : ReversibleFig7 p q u v r s) : ReversibleFig7 p q v u s r := by
   cases h with
-  | ester e hc => exact .hydro e hc e.reverse.1
-  | hydro e hc _ => exact .ester e hc
+  | ester e => exact .hydro e e.reverse.1
+  | hydro e _ => exact .ester e
 
 theorem ReversibleFig7.balance [DecidableEq α] {p q r s : Nat} {u v : List (ProofNetMol α)}
     (h : ReversibleFig7 p q u v r s) : gibbsWeight p q u * r = gibbsWeight p q v * s := by
   cases h with
-  | ester e hc =>
-    have := e.water_gain hc
+  | ester e =>
+    have := e.nondecreasing
     exact balance_of_gain p q e.length_eq (by omega)
-  | hydro e hc _ =>
-    have := e.water_gain hc
+  | hydro e _ =>
+    have := e.nondecreasing
     exact (balance_of_gain p q e.length_eq (by omega)).symm
 
 theorem exact_pairwise_detailed_balance [DecidableEq α] {u v : List (ProofNetMol α)}
     (p q : Nat) (e : Fig7Event u v) (gain : countEta v = countEta u + 1) :
     ReversibleFig7 p q u v p q ∧ ReversibleFig7 p q v u q p ∧
       gibbsWeight p q u * p = gibbsWeight p q v * q := by
-  have hc : ¬ VesselEquiv u v := fun h => by have := h.statistics.2; omega
   have j : countEta v-countEta u = 1 := by omega
-  have h := ReversibleFig7.ester (p := p) (q := q) e hc
+  have h := ReversibleFig7.ester (p := p) (q := q) e
   rw [j,Nat.pow_one,Nat.pow_one] at h
   exact ⟨h,h.reverse,h.balance⟩
 
@@ -1163,6 +1390,14 @@ theorem two_water_example :
     fig7SpliceHead f a b = some (etaIdentity f.dual,etaIdentity f) ∧
     fig7Hydrolyze f [f.dual] [f] [1,0] (etaIdentity f.dual) (etaIdentity f) = some (a,b) := by
   decide
+
+/-- The published Figure 7 is a one-water channel in both executable directions. -/
+theorem fig7_hydrolysis_exact :
+    let ends := [0,1,2]
+    fig7Hydrolyze fig7_beta [fig7_alpha,fig7_gamma] [fig7_delta] ends
+      fig7_product1 (etaIdentity fig7_beta) = some (fig7_reactant1,fig7_reactant2) ∧
+    countEta [fig7_reactant1,fig7_reactant2] = 0 ∧
+    countEta [fig7_product1,etaIdentity fig7_beta] = 1 := by decide
 
 end ProofNetMol
 
