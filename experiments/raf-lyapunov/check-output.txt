@@ -1,0 +1,6 @@
+table: 53758 declared species, 450 input species, 198780 committed rows
+strict ample   edges=67068 weights=2..6 min_drop=1 in_universe_products={0: 39686, 1: 22854, 2: 4528} not_dropped_by_package_count=4528 not_dropped_by_cell_count=362 OK
+strict bounded edges=36361 weights=2..5 min_drop=1 in_universe_products={0: 24460, 1: 7933, 2: 3968} not_dropped_by_package_count=3968 not_dropped_by_cell_count=4 OK
+full   ample   edges=131712 weights=3..8 min_drop=1 in_universe_products={0: 69686, 1: 53973, 2: 8053} not_dropped_by_package_count=8053 not_dropped_by_cell_count=1562 OK
+full   bounded edges=39229 weights=2..5 min_drop=1 in_universe_products={0: 25524, 1: 9625, 2: 4080} not_dropped_by_package_count=4080 not_dropped_by_cell_count=30 OK
+ALL OK

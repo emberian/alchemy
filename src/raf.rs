@@ -306,7 +306,10 @@ pub fn command(args: &[String]) {
         Some("table") => export(&args[1..]),
         Some("sweep") => atlas::sweep(&args[1..]),
         Some("core5") => core5(),
-        Some("small") => small_atlas(args.get(1).map_or(LIMIT, |x| x.parse().unwrap())),
+        Some("small") => small_atlas(
+            args.get(1).map_or(LIMIT, |x| x.parse().unwrap()),
+            args.get(2).map(String::as_str),
+        ),
         Some("diagonal") => diagonal(
             &census(5, true),
             args.get(1)
@@ -351,7 +354,7 @@ pub fn command(args: &[String]) {
             );
         }
         _ => eprintln!(
-            "raf census | catalog [MAX] | eligible MAX [ROW_START ROW_END] | doubletons MAX < ELIGIBLE | codes MAX [ROW_START ROW_END] | table MAX [ROW_START ROW_END [STEPS]] | sweep MAX [THREADS [SHAPE_START SHAPE_END]] | pair OP ARG strict|full [ample|bounded|G0,G1,D,E [STEPS]] | food | small [STEPS] | core5 | diagonal [STEPS] | gamma2 | soups [STEPS]"
+            "raf census | catalog [MAX] | eligible MAX [ROW_START ROW_END] | doubletons MAX < ELIGIBLE | codes MAX [ROW_START ROW_END] | table MAX [ROW_START ROW_END [STEPS]] | sweep MAX [THREADS [SHAPE_START SHAPE_END]] | pair OP ARG strict|full [ample|bounded|G0,G1,D,E [STEPS]] | food | small [STEPS [OUTDIR]] | core5 | diagonal [STEPS] | gamma2 | soups [STEPS]"
         ),
     }
 }
@@ -682,7 +685,9 @@ fn core5() {
 // For a two-to-two channel let v = inputs - outputs. The update w += v on
 // w·v <= 0 is the integer perceptron. Only a verified certificate proves a
 // bound. The iteration budget keeps an unsuccessful search inconclusive.
-fn ranking(n: usize, table: &[Option<Edge>], bath: Bath) {
+// Returns the weights, the number of committed channels checked and the
+// minimum drop, so the caller can store them.
+fn ranking(n: usize, table: &[Option<Edge>], bath: Bath) -> Option<(Vec<i64>, usize, i64)> {
     let edges: Vec<_> = table
         .iter()
         .enumerate()
@@ -736,12 +741,16 @@ fn ranking(n: usize, table: &[Option<Edge>], bath: Bath) {
             w.iter().max().unwrap(),
             edges.len()
         );
-        return;
+        return Some((w, edges.len(), margin));
     }
     println!("integer potential search inconclusive after {updates} updates");
+    None
 }
 
-fn small_atlas(limit: usize) {
+// With an output directory, each certificate is written as
+// weights-{strict|full}-{ample|bounded}.tsv: one `id<TAB>weight` line per
+// species. `experiments/raf-lyapunov/check.py` replays it against `raf table 3`.
+fn small_atlas(limit: usize, out: Option<&str>) {
     let ample = Bath([limit as u64 + 1; 4]);
     let all = census(3, true);
     for commute in [false, true] {
@@ -800,7 +809,26 @@ fn small_atlas(limit: usize) {
         println!("atlas3 steps={limit} commute={commute} ample_bounded={metrics:?}");
         for bath in [ample, BOUNDED] {
             small_cores(&all, &table, bath);
-            ranking(all.len(), &table, bath);
+            let found = ranking(all.len(), &table, bath);
+            if let (Some(dir), Some((w, checked, margin))) = (out, found) {
+                use std::io::Write;
+                let rules = if commute { "full" } else { "strict" };
+                let name = if bath == BOUNDED { "bounded" } else { "ample" };
+                let mut f = std::io::BufWriter::new(
+                    std::fs::File::create(format!("{dir}/weights-{rules}-{name}.tsv")).unwrap(),
+                );
+                writeln!(
+                    f,
+                    "# rules={rules} bath={:?} steps={limit} species={} committed={checked} min_drop={margin}",
+                    bath.0,
+                    w.len()
+                )
+                .unwrap();
+                for (id, v) in w.iter().enumerate() {
+                    writeln!(f, "{id}\t{v}").unwrap();
+                }
+                f.flush().unwrap();
+            }
         }
     }
 }

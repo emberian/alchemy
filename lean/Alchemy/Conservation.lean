@@ -149,7 +149,9 @@ def gateAsymmetry {α : Type} (v : MllVessel α) : Int :=
 def size {α : Type} (v : MllVessel α) : Nat :=
   v.axLinks + v.tensorGates + v.parGates
 
-/-- Elementary steps of Rule A. -/
+/-- Elementary steps of Rule A on a bookkeeping record: two formula lists and
+    three counters. There is no graph here. Each constructor writes down how the
+    counters and lists change. -/
 inductive StepA {α : Type} : MllVessel α → MllVessel α → Prop where
   | initiate (pre mid post : List (MllFormula α)) (ψ : MllFormula α)
       (cuts : List (MllFormula α)) (ax tg pg : Nat) :
@@ -195,8 +197,10 @@ private theorem countFormula_cons {α : Type} [DecidableEq α] (ψ x : MllFormul
   simp [countFormula, List.countP_cons]
   by_cases h : x = ψ <;> simp [h, Nat.add_comm]
 
-/-- **Theorem 1a:** Every step of Rule A strictly conserves `netCharge(φ)` for every
-    formula `φ`, and strictly conserves `gateAsymmetry = G_⊗ - G_⅋`. -/
+/-- Every `StepA` constructor leaves `netCharge φ` and `gateAsymmetry` unchanged.
+    The gate part is read off the constructors, which decrement both gate
+    counters together. The charge part uses only `ψ ≠ ψ⊥` when a dual pair of
+    conclusions is removed. -/
 theorem stepA_conserves_invariants {α : Type} [DecidableEq α]
     {v v' : MllVessel α} (h : StepA v v') (φ : MllFormula α) :
     v'.netCharge φ = v.netCharge φ ∧ v'.gateAsymmetry = v.gateAsymmetry := by
@@ -299,8 +303,10 @@ theorem cutCost_exact (f : MllFormula α) : cutCost f = 3*f.leaves-2 := by
   have := f.gates_add_one
   unfold cutCost; omega
 
-/-- Closing all initiated cuts spends at least 3ℓ−2 units per cut, including
-    any extra loop losses. Both extinction bounds follow on actual traces. -/
+/-- On a `StepA` trace between two states without pending cuts, each initiated
+    cut removes two conclusions and at least 3ℓ−2 from the size counter, so the
+    number of cuts is bounded by the initial size and by half the initial
+    conclusions. A potential argument on the counter model `StepA`. -/
 theorem closed_ruleA_bound {u v : MllVessel α} {cuts} (tr : ReductionTrace u cuts v)
     (hu : u.cuts=[]) (hv : v.cuts=[]) :
     v.conclusions.length+2*cuts.length = u.conclusions.length ∧
@@ -548,6 +554,7 @@ def checkDanosRegnier (m : ProofNetMol α) : Bool :=
       if i < j then some (leaves.getD i 0, leaves.getD j 0) else none
     allSwitchings graph.next (wires ++ graph.fixed) graph.choices
 
+/-- The four nets of the Figure 7 example pass the check, by evaluation. -/
 theorem fig7_danosRegnier :
     checkDanosRegnier fig7_reactant1 = true ∧ checkDanosRegnier fig7_reactant2 = true ∧
     checkDanosRegnier fig7_product1 = true ∧ checkDanosRegnier (etaIdentity fig7_beta) = true := by
@@ -1890,7 +1897,9 @@ private theorem eta_matching_guard {α : Type} (f : MllFormula α) :
     have hn := f.leaves_pos
     simp [show k < f.leaves + f.leaves by omega] <;> omega
 
-/-- Every canonical η-expanded identity net passes every Danos–Regnier switching. -/
+/-- For every formula `ψ`, the executable `checkDanosRegnier` accepts the
+    identity net `etaIdentity ψ`. This concerns identity nets only: it is not
+    shown that `fig7SpliceHead` sends accepted nets to accepted nets. -/
 theorem etaIdentity_danosRegnier {α : Type} (ψ : MllFormula α) :
     checkDanosRegnier (etaIdentity ψ) = true := by
   simp only [checkDanosRegnier]
@@ -2113,7 +2122,10 @@ theorem sites_of_splice [DecidableEq α] {f : MllFormula α} {a b p w : ProofNet
     · contradiction
   · contradiction
 
-/-- Success on arbitrary raw tables certifies both input and output matchings. -/
+/-- If the executable `fig7SpliceHead` succeeds, the primary product has a
+    well-formed signed matching and the second product is `etaIdentity ψ`.
+    Well-formedness of the two inputs is the guard of the function itself.
+    `WellFormed` is the matching condition only, not Danos–Regnier correctness. -/
 theorem fig7SpliceHead_sound [DecidableEq α] {ψ : MllFormula α} {a b p w : ProofNetMol α}
     (run : fig7SpliceHead ψ a b = some (p,w)) :
     a.WellFormed ∧ b.WellFormed ∧ p.WellFormed ∧ w.WellFormed ∧ w = etaIdentity ψ := by
@@ -2163,6 +2175,7 @@ private theorem rotate_eta (f : MllFormula α) :
     rw [e, ht]
     simp [shift, show ¬ f.leaves+j < f.leaves by omega, eta_head f hj]
 
+/-- Splicing the identity net on the left returns the other reactant unchanged. -/
 theorem fig7_eta_left_noop [DecidableEq α] {f : MllFormula α} {d : Forest α}
     {b : ProofNetMol α} (t : Site f.dual d b) :
     fig7SpliceHead f (etaIdentity f) b = some (b, etaIdentity f) := by
@@ -2186,6 +2199,8 @@ theorem fig7_eta_left_noop [DecidableEq α] {f : MllFormula α} {d : Forest α}
     · rename_i hk; rw [eta_head f hk]; omega
     · omega
 
+/-- Splicing the identity net on the right returns the other reactant with its
+    head formula moved to the end (`rotate`), not the identical table. -/
 theorem fig7_eta_right_noop [DecidableEq α] {f : MllFormula α} {g : Forest α}
     {a : ProofNetMol α} (s : Site f g a) :
     fig7SpliceHead f a (etaIdentity f.dual) =
@@ -2227,8 +2242,12 @@ theorem splice_forest {f : MllFormula α} {g d : Forest α} {a b : ProofNetMol �
 
 def axLinks (m : ProofNetMol α) := (literals m.conclusions).countP Prod.snd
 
-/-- Every dual wire has precisely one positive endpoint. Counting those endpoints
-    avoids division and also works as an additive statistic on open forests. -/
+/-- At two valid sites the splice succeeds with well-formed products, and the
+    literal, link and gate counts of the products equal those of the reactants.
+    The counts are functions of the conclusion lists alone, and the products'
+    conclusions are by definition a rearrangement of the reactants'
+    (`splice_forest`), so only well-formedness depends on the wiring.
+    `axLinks` counts positive literals; `axLinks_exact` relates it to the table. -/
 theorem fig7_conservation [DecidableEq α] {f : MllFormula α} {g d : Forest α} {a b : ProofNetMol α}
     (s : Site f g a) (t : Site f.dual d b) :
     ∃ p w, fig7SpliceHead f a b = some (p,w) ∧ w = etaIdentity f ∧
@@ -2504,6 +2523,10 @@ inductive Fig7Chain [DecidableEq α] : Nat → List (ProofNetMol α) → List (P
   | idle {k u v w} : Fig7VesselStep u v → VesselEquiv u v → Fig7Chain k v w → Fig7Chain k u w
   | fire {k u v w} : Fig7VesselStep u v → (¬ VesselEquiv u v) → Fig7Chain k v w → Fig7Chain (k+1) u w
 
+/-- A chain has at most `length − countEta` state-changing firings, measured at
+    its start. Each firing keeps the number of molecules (two in, two out) and,
+    unless it is a no-op up to `VesselEquiv`, adds an identity net and consumes
+    none. The second fact is `Fig7Event.nonwater`, from the two no-op theorems. -/
 theorem fig7_water_lock_bound [DecidableEq α] {k : Nat} {u v : List (ProofNetMol α)}
     (h : Fig7Chain k u v) : k ≤ u.length - countEta u := by
   induction h with
@@ -3063,6 +3086,8 @@ theorem ester_iff_hydrolysis [DecidableEq α] {f : MllFormula α} {a b p w : Pro
 
 /-! ## Integer equilibrium weights on selected reversible reaction channels -/
 
+/-- A weight depending only on the number of identity nets `η` and the number
+    of molecules `L`: `p^η · q^(L−η)`. -/
 def gibbsWeight [DecidableEq α] (p q : Nat) (v : List (ProofNetMol α)) :=
   p ^ countEta v * q ^ (v.length - countEta v)
 
@@ -3081,7 +3106,8 @@ theorem Fig7Event.nondecreasing [DecidableEq α] {u v : List (ProofNetMol α)} (
   · exact Nat.le_of_eq h.statistics.2
   · have := e.water_gain h; omega
 
-/-- Forward and reverse are per selected channel. Usually j=1. Two noncanonical
+/-- Rates are assigned here by definition: a forward event that gains j identity
+    nets gets `p^j`, its reverse gets `q^j`. Usually j=1. Two noncanonical
     matchings can also cancel to water, producing j=2 and rates p² and q².
     Exchanges and identity collisions have j=0 and unit rates in both directions. -/
 inductive ReversibleFig7 [DecidableEq α] (p q : Nat) :
@@ -3097,6 +3123,10 @@ theorem ReversibleFig7.reverse [DecidableEq α] {p q r s : Nat} {u v : List (Pro
   | ester e => exact .hydro e.toHydro
   | hydro h => exact .ester h.toFig7
 
+/-- `W(u)·p^j = W(v)·q^j` for the rates and weight defined above. Given the
+    definitions this is the identity `p^η q^(L−η) p^j = p^(η+j) q^(L−η−j) q^j`.
+    The inputs from the splice are that `L` is unchanged and `η` never
+    decreases along a forward event. -/
 theorem ReversibleFig7.balance [DecidableEq α] {p q r s : Nat} {u v : List (ProofNetMol α)}
     (h : ReversibleFig7 p q u v r s) : gibbsWeight p q u * r = gibbsWeight p q v * s := by
   cases h with
@@ -3136,8 +3166,10 @@ private theorem Fig7Channel.balance (p q : Nat) (c : Fig7Channel u v) :
 def aggRate (p q : Nat) (channels : List (Fig7Channel u v)) : Nat :=
   (channels.map (Fig7Channel.rate p q)).sum
 
-/-- Detailed balance for any finite paired lists, in any enumeration order.
-    Each occurrence of a channel contributes its rate to its ordered state pair. -/
+/-- Sum of `ReversibleFig7.balance` over a list of channels and the list of
+    their reverses, which the caller supplies as `paired`. The rates are the
+    ones defined to be `p^j` and `q^j`. No Markov chain, stationary
+    distribution or simulated reactor appears in this file. -/
 theorem aggregate_detailed_balance (p q : Nat) (uv : List (Fig7Channel u v))
     (vu : List (Fig7Channel v u)) (paired : (uv.map Fig7Channel.reverse).Perm vu) :
     gibbsWeight p q u * aggRate p q uv = gibbsWeight p q v * aggRate p q vu := by
@@ -3178,7 +3210,10 @@ theorem ReversiblePath.balance [DecidableEq α] {u v : List (ProofNetMol α)} {p
       _ = (gibbsWeight p q v * rf)*s := by rw [edge.balance]; ac_rfl
       _ = _ := by rw [ih]; ac_rfl
 
-/-- Kolmogorov/Wegscheider, also for paths closed up to exchange. -/
+/-- Along a path that returns to an equivalent vessel, the product of forward
+    rates equals the product of reverse rates. This holds for any rates that
+    satisfy pairwise balance against a positive function of the state, here
+    by `ReversiblePath.balance` and cancellation. -/
 theorem closed_cycle_rates [DecidableEq α] {u v : List (ProofNetMol α)} {p q r s : Nat}
     (hp : 0 < p) (hq : 0 < q) (h : ReversiblePath p q u v r s) (closed : VesselEquiv u v) :
     r = s := by
@@ -3188,9 +3223,9 @@ theorem closed_cycle_rates [DecidableEq α] {u v : List (ProofNetMol α)} {p q r
   rw [← same] at eq
   exact Nat.eq_of_mul_eq_mul_left (Nat.mul_pos (Nat.pow_pos hp) (Nat.pow_pos hq)) eq
 
-/-- Two identical atoms make a transposed matching possible on each reactant.
-    Both transpositions cancel in the primary. This forbids assigning constant
-    rates p,q to *all* changed events with the stated weight for general p≠q. -/
+/-- One evaluated example. Two identical atoms make a transposed matching
+    possible on each reactant, and both transpositions cancel in the primary,
+    so one collision gains two identity nets. -/
 theorem two_water_example :
     let f : MllFormula Unit := .tensor (.pos ()) (.pos ())
     let a : ProofNetMol Unit := ⟨[f,f.dual],[3,2,1,0]⟩
@@ -3301,11 +3336,12 @@ theorem add_zero (a : CellVec) : a + zero = a := by
 
 end CellVec
 
-/-- **Theorem 3a (Reduced-Net Port-Cell Topological Identity):**
-    In any reduced interaction net (zero principal-to-principal cuts), partitioning
-    principal ports (`n_γ0 + n_γ1 + n_δ + n_ε = w_pa + f_prin`) and auxiliary ports
-    (`2*(n_γ0 + n_γ1 + n_δ) = w_pa + 2*w_aa + f_aux`) forces:
-    `n_γ0 + n_γ1 + n_δ - n_ε = 2*w_aa + f_aux - f_prin`. -/
+/-- Linear arithmetic: subtracting the principal-port count
+    `n_γ0 + n_γ1 + n_δ + n_ε = w_pa + f_prin` from the auxiliary-port count
+    `2*(n_γ0 + n_γ1 + n_δ) = w_pa + 2*w_aa + f_aux` gives
+    `n_γ0 + n_γ1 + n_δ - n_ε = 2*w_aa + f_aux - f_prin`. Both counts are
+    hypotheses about seven numbers. No net is constructed, so it is not shown
+    here that a reduced net satisfies them. -/
 theorem port_cell_identity
     (c : CellVec) (w_pa w_aa f_prin f_aux : Nat)
     (h_prin : c.con0 + c.con1 + c.dup + c.era = w_pa + f_prin)
@@ -3333,13 +3369,13 @@ def totalMass (s : ReactorState) : CellVec :=
 /-- The 3-cell duplicator enzyme `Δ = λx. (x ⊗ x)` (`1 γ₀, 1 γ₁, 1 δ, 0 ε`). -/
 def deltaDuplicator : CellVec := ⟨1, 1, 1, 0⟩
 
-/-- **Theorem 3c (Exact Stoichiometry of Template Duplication `Δ + M → M + M`):**
-    For any reduced `δ`-free 1-port active package `M = ⟨a₀, a₁, 0, e⟩` (`f_prin = 1,
-    f_aux = 0`) with internal wiring `(w_pa, w_aa)` satisfying the Port-Cell
-    hypotheses, `2 * w_aa + e = a₀ + a₁ + 1` (so `ANNI-δ` refunds all `a₀ + a₁`
-    borrowed `δ`-cells plus `Δ`'s own `δ`-cell, `ΔB_δ = +1`), and the post-cleavage
-    state `{M, M}` with bath `⟨b₀ + 1 - a₀, b₁ + 1 - a₁, bd + 1, be - e⟩` has the
-    exact same 4-component cell mass as the initial state `{Δ, M}`! -/
+/-- Arithmetic on cell-count vectors for `Δ + M → M + M`. For a `δ`-free
+    `M = ⟨a₀, a₁, 0, e⟩` whose counts satisfy the two port equations with
+    `f_prin = 1, f_aux = 0`, we get `2 * w_aa + e = a₀ + a₁ + 1`, and the state
+    `{M, M}` with bath `⟨b₀ + 1 - a₀, b₁ + 1 - a₁, bd + 1, be - e⟩` has the same
+    total as `{Δ, M}` with bath `⟨b₀, b₁, bd, be⟩`. The final state is written
+    into the statement. No reduction is run, so this does not show that the
+    duplication happens or that it ends in that bath. -/
 theorem template_duplication_stoichiometry
     (a₀ a₁ e w_pa w_aa : Nat)
     (h_prin : a₀ + a₁ + 0 + e = w_pa + 1)
@@ -3684,6 +3720,11 @@ private theorem cells_account (r : PortRule) (k : CombKind) :
 
 private theorem same_keys (r : PortRule) : r.after.map Prod.fst = r.before.map Prod.fst := by cases r <;> rfl
 
+/-- A firing keeps the arena valid and keeps live cells plus bath constant. The
+    result of `Fires` is computed from the `after`, `edits` and `settle` tables,
+    so mass conservation is a checked property of those tables
+    (`cells_account`) together with the `funded` guard, and validity follows
+    from the per-port accounting of the wire edits (`pin_account`). -/
 theorem Fires.preserves {r : PortRule} {a b : ArenaData} (step : r.Fires a b) (h : a.Valid) :
     b.Valid ∧ b.mass = a.mass := by
   cases step with
@@ -3761,6 +3802,8 @@ def execute (r : PortRule) (a : ArenaData) : Option {b // r.Fires a b} :=
 def fire? (r : PortRule) (a : PortArena) : Option PortArena :=
   (r.execute a.toArenaData).map fun ⟨b,step⟩ => ⟨b,(step.preserves a.valid).1⟩
 
+/-- `fire?` only returns arenas related by `Fires`. It is built that way:
+    `execute` returns the result together with its `Fires` proof. -/
 theorem fire?_sound {r : PortRule} {a b : PortArena} (h : r.fire? a = some b) :
     r.Fires a.toArenaData b.toArenaData := by
   unfold fire? at h
@@ -3774,6 +3817,11 @@ def erasStep (a : PortArena) (k : BinKind) (u v x y : Nat) := (PortRule.eras k u
 def voidStep (a : PortArena) (u v : Nat) := (PortRule.void u v).fire? a
 def commStep (a : PortArena) (k l : BinKind) (u v x y z t : Nat) := (PortRule.comm k l u v x y z t).fire? a
 
+/-- For the executable `fire?` on the four rules ANNI, ERAS, VOID and COMM: a
+    successful step leaves a fixed-point-free wire involution on live ports and
+    the same four-component total of live cells plus bath. This is
+    `Fires.preserves` through `fire?_sound`. The arena is a Lean model, with no
+    extraction or refinement link to the Rust reducer. -/
 theorem concrete_step_conservation {r : PortRule} {a b : PortArena} (h : r.fire? a = some b)
     {initialMass : CellVec} (hm : a.liveCellCounts + a.bath = initialMass) :
     (∀ p, b.live p → b.live (b.wire p) ∧ b.wire (b.wire p) = p ∧ b.wire p ≠ p) ∧

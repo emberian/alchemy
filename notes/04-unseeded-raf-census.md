@@ -1,6 +1,6 @@
 # What the unseeded combinators make
 
-The four-symbol chemistry can copy a molecule carrying open δ channels under strict polarity. Both inputs to the smallest example below have three cells. A different question has a negative answer on the same input universe: every committed reaction through three cells strictly decreases an integer potential on its in-universe products. A set can reproduce the *names* of its members while losing the molecules needed for the next round.
+The four-symbol chemistry can copy a molecule carrying open δ channels under strict polarity. Both inputs to the smallest example below have three cells. A different question has a negative answer on the same input universe: every committed collision between species of at most three cells strictly decreases a positive integer potential, when products larger than three cells are left out of the count. A set can reproduce the *names* of its members while losing the molecules needed for the next round.
 
 ## Species and ordered reactions
 
@@ -71,11 +71,24 @@ For a species set \(S\), require every product of every committed internal colli
 | Full, ample | 292 | 23,785 | 0 |
 | Full, bounded | 44 | 1,157 | 0 |
 
-There is also a certificate for **every** support drawn from the ≤3 universe. For each two-to-two internal channel, start with integer weights zero and add the input-minus-output column whenever its dot product with the weights is nonpositive. On convergence, add a common offset to make every weight positive and cover the channels with fewer than two internal products. The code then verifies, for **every** committed edge, including edges with out-of-universe products, that
+There is also a linear ranking for the whole ≤3 universe. The statement is this. Species are the 450 flask packages with one or three cells, the four monomer packages included. Monomers in the bath are a reservoir and are not species. A reaction is one committed ordered collision \(a+b\) of the production reducer (`ScratchArena::collide_packages`), started from a freshly reset bath with a 64-step limit. Its column in \(N\) has \(-1\) at each input and \(+1\) at each product that lies in the universe. Products with more than three cells are dropped from the column. For each of the four rule and bath settings there is an integer vector \(w\) with every \(w_s\ge 2\) such that every committed collision satisfies
 \[
  w_a+w_b-\sum_{p\text{ in the universe}}m_p w_p\ \ge 1 .
 \]
-For strict ample, strict bounded, full ample and full bounded the weight ranges are respectively 2–6, 2–5, 3–8 and 2–5. All four minimum margins are one. Summing the inequalities rules out every nonzero consumptive flux with \(Nv\ge0\), even if one selects only particular reaction channels. The proof applies as long as the reactants come from this universe. A stochastic flask that feeds a seven-cell product back as a reactant has left it. Repeating the complete three-cell table at 4,096 steps with an ample bath of 4,097 per kind gave the same channels and integer certificates.
+If \(v\ge0\) is a nonzero flux, then \(w\cdot Nv\le-\sum_r v_r<0\), while \(Nv\ge0\) and \(w>0\) would give \(w\cdot Nv\ge0\). Hence no nonzero flux on any subset of these channels has \(Nv\ge0\).
+
+The weights are found by an integer perceptron on the two-to-two channels and then shifted. `raf small 64 DIR` asserts the inequality on every committed edge and writes the weights to `DIR/weights-{strict,full}-{ample,bounded}.tsv`. The four files are stored in [`experiments/raf-lyapunov/`](../experiments/raf-lyapunov/). [`check.py`](../experiments/raf-lyapunov/check.py) there shares no code with the search. It replays the weights against the separately exported `raf table 3` and its output is in [`check-output.txt`](../experiments/raf-lyapunov/check-output.txt).
+
+| Rules, bath | Committed collisions | With 0 / 1 / 2 products in the universe | Weights | Minimum drop |
+|---|---:|---:|---:|---:|
+| Strict, ample | 67,068 | 39,686 / 22,854 / 4,528 | 2–6 | 1 |
+| Strict, bounded | 36,361 | 24,460 / 7,933 / 3,968 | 2–5 | 1 |
+| Full, ample | 131,712 | 69,686 / 53,973 / 8,053 | 3–8 | 1 |
+| Full, bounded | 39,229 | 25,524 / 9,625 / 4,080 | 2–5 | 1 |
+
+Most of this is package counting. Every collision consumes two packages and none returns more than two, so the constant weight already drops on every collision with fewer than two products in the universe. That covers 93 to 94 per cent of the ample tables and 89 to 90 per cent of the bounded ones. The ranking adds the two-to-two channels: they admit no cycle, and in particular no collision returns both of its inputs. Between 434 and 436 of the 450 species share one weight in three of the settings, and 395 in the fourth. The perceptron needed 11, 6, 35 and 7 updates. A tight edge is the duplication \(22+429\to429+429\) with weights \(5+4\to4+4\): the copier is consumed and no channel in the universe makes it again.
+
+The result is about the universe closed by truncation. A stochastic flask that feeds a five- or seven-cell product back as a reactant has left it, and nothing here bounds what such products do. Repeating the three-cell table at 4,096 steps with an ample bath of 4,097 per kind (`raf small 4096 DIR`) gave the same counts and the same four weight vectors.
 
 Through five cells, the exact two-species circuit search also tested all **670,718** monomer–partner doubletons, plus every pair suggested by a homocollision producing a distinct in-range partner. Such a partner is forced if a doubleton containing the reactant is closed at the probe bath. The union contains 678,417 candidate pairs under strict rules and 692,639 under full commutation. No candidate has both all-pairs closure and a regenerating flux in either bath. Doubletons with two larger species whose homocollisions impose no partner, and larger organisations, remain outside this two-species search.
 
@@ -130,7 +143,7 @@ systemd-run --user --scope --expand-environment=no -p MemoryMax=16G \
 | `table 5 FIRST END [STEPS]` | The same atlas for a half-open interval of five-cell-universe operator IDs |
 | `pair 22 426 strict 1,0,3,0` | Replay the counterexample with exactly its peak capital |
 | `sweep 5 THREADS [FIRST END]` | Sum both rule tables and bath projections over an interval of uncoloured operator **shape** IDs |
-| `food`, `small`, `core5`, `diagonal 4096` | Food RAFs, three-cell integer certificates, targeted five-cell supports, and the complete diagonal |
+| `food`, `small [STEPS [DIR]]`, `core5`, `diagonal 4096` | Food RAFs, three-cell integer rankings (weights written to `DIR` when given), targeted five-cell supports, and the complete diagonal |
 | `gamma2` | Toggle constructor commutations and check the daughter graphs |
 | `soups 4096` | Print every endpoint including multiplicities, canonical species identities, attempts, commits and wall time |
 
