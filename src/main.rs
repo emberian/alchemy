@@ -696,6 +696,7 @@ fn mell_trajectory(attempts: u64) {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
+        Some("raf") => alchemy::raf::command(&args[2..]),
         Some("thermo") => {
             if let Err(e) = alchemy::thermo::experiment(&args[2..]) {
                 eprintln!("{e}");
