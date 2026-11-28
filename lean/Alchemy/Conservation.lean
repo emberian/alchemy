@@ -2,8 +2,8 @@
 # Alchemy.Conservation
 
 Standalone Lean 4 proofs for elementary MLL reduction, the Figure 7 leaf splice,
-its inverse with selected cut sites, and the finite-bath template ledger.
-The finite port arena and its four local rewrites are in PortGraph.lean.
+its inverse with selected cut sites, reversible channel balance, and the four
+interaction-combinator rewrites on a finite port arena with a monomer bath.
 -/
 
 namespace Alchemy
@@ -1257,4 +1257,520 @@ theorem template_duplication_stoichiometry
   refine ⟨?_, ?_, ?_, ?_⟩ <;> omega
 
 end ReactorState
+
+/-! ## Finite port arena and finite-bath interaction rules -/
+
+inductive BinKind where
+  | con0 | con1 | dup
+  deriving DecidableEq, Repr
+
+inductive CombKind where
+  | bin (kind : BinKind) | era
+  deriving DecidableEq, Repr
+
+abbrev PortId := Nat × Fin 3
+abbrev WireTable := List (PortId × PortId)
+abbrev Slot := Nat × Option CombKind
+
+namespace WireTable
+
+def mark (p q : PortId) : Nat := if p = q then 1 else 0
+
+/-- Number of ends at this port, counting a self-loop twice. -/
+def ends (p : PortId) : WireTable → Nat
+  | [] => 0
+  | (x,y)::ws => mark p x + mark p y + ends p ws
+
+/-- The involution lookup. An unused address reads back as itself. -/
+def wire : WireTable → PortId → PortId
+  | [], p => p
+  | (x,y)::ws, p => if p=x then y else if p=y then x else wire ws p
+
+theorem reciprocal {ws : WireTable} (unique : ∀ p, ends p ws ≤ 1) {p : PortId}
+    (hp : ends p ws = 1) :
+    ends (wire ws p) ws = 1 ∧ wire ws (wire ws p) = p ∧ wire ws p ≠ p := by
+  induction ws generalizing p with
+  | nil => simp [ends] at hp
+  | cons e ws ih =>
+    obtain ⟨x,y⟩ := e
+    have ux := unique x
+    have uy := unique y
+    have hxy : x ≠ y := by rintro rfl; simp [ends,mark] at ux; omega
+    by_cases hx : p=x
+    · subst p
+      have hy : ends y ws = 0 := by simp [ends,mark,Ne.symm hxy] at uy; omega
+      simp [ends,wire,mark,Ne.symm hxy,hy]
+    by_cases hy : p=y
+    · subst p
+      have hz : ends x ws = 0 := by simp [ends,mark,hxy] at ux; omega
+      simp [ends,wire,mark,hxy,Ne.symm hxy,hz]
+    have hp' : ends p ws = 1 := by simpa [ends,mark,hx,hy] using hp
+    obtain ⟨hq,inv,ne⟩ := ih (fun z => by have := unique z; simp only [ends] at this; omega) hp'
+    have qx : wire ws p ≠ x := by intro eq; rw [eq] at hq; simp [ends,mark,hq] at ux
+    have qy : wire ws p ≠ y := by intro eq; rw [eq] at hq; simp [ends,mark,hq] at uy
+    simp [wire,hx,hy,qx,qy,ends,mark,hq,inv,ne]
+
+/-- Remove the unique edge at a port, exposing the neighbour and the untouched table. -/
+def unplug (p : PortId) : WireTable → Option (PortId × WireTable)
+  | [] => none
+  | (x,y)::ws =>
+    if p=x then some (y,ws) else if p=y then some (x,ws)
+    else (unplug p ws).map fun (q,rest) => (q,(x,y)::rest)
+
+theorem unplug_ends {a b : PortId} {ws rest : WireTable} (h : unplug a ws = some (b,rest)) (p : PortId) :
+    ends p ws = mark p a + mark p b + ends p rest := by
+  induction ws generalizing rest with
+  | nil => contradiction
+  | cons e ws ih =>
+    obtain ⟨x,y⟩ := e
+    simp only [unplug] at h
+    split at h
+    · rename_i hx; cases h; subst a; rfl
+    split at h
+    · rename_i hy; cases h; subst a; simp [ends,Nat.add_comm]
+    cases he : unplug a ws with
+    | none => simp [he] at h
+    | some qr =>
+      obtain ⟨q,r⟩ := qr
+      simp only [he,Option.map_some,Option.some.injEq,Prod.mk.injEq] at h
+      obtain ⟨rfl,rfl⟩ := h
+      have := ih he
+      simp only [ends]; omega
+
+/-- Wiring instructions act on the actual edge table. Splice contracts a closed
+    wire to nothing when the two sockets already face each other. -/
+inductive Edit where
+  | disconnect (x y : PortId)
+  | splice (x y : PortId)
+  | move (x z : PortId)
+  | link (x y : PortId)
+  deriving DecidableEq, Repr
+
+def Edit.run : Edit → WireTable → Option WireTable
+  | .disconnect x y, ws => do
+    let (q,rest) ← unplug x ws
+    if q=y then some rest else none
+  | .splice x y, ws => do
+    let (a,rest) ← unplug x ws
+    if a=y then some rest else
+      let (b,tail) ← unplug y rest
+      some ((a,b)::tail)
+  | .move x z, ws => do
+    let (a,rest) ← unplug x ws
+    some ((z,a)::rest)
+  | .link x y, ws => some ((x,y)::ws)
+
+def Edit.removed (p : PortId) : Edit → Nat
+  | .disconnect x y | .splice x y => mark p x + mark p y
+  | .move x _ => mark p x
+  | .link _ _ => 0
+
+def Edit.added (p : PortId) : Edit → Nat
+  | .link x y => mark p x + mark p y
+  | .move _ z => mark p z
+  | _ => 0
+
+theorem Edit.account {op : Edit} {ws result : WireTable} (h : op.run ws = some result) (p : PortId) :
+    ends p result + op.removed p = ends p ws + op.added p := by
+  cases op with
+  | link x y => cases h; simp [ends,removed,added]; omega
+  | move x z =>
+    cases hu : unplug x ws with
+    | none => simp [run,hu] at h
+    | some e =>
+      obtain ⟨a,rest⟩ := e
+      simp [run,hu] at h
+      subst result
+      rw [unplug_ends hu]; simp only [ends,removed,added]; omega
+  | disconnect x y =>
+    cases hu : unplug x ws with
+    | none => simp [run,hu] at h
+    | some e =>
+      obtain ⟨a,rest⟩ := e
+      by_cases ha : a=y
+      · subst y; simp [run,hu] at h; subst result
+        rw [unplug_ends hu]; simp only [removed,added]; omega
+      · simp [run,hu,ha] at h
+  | splice x y =>
+    cases hu : unplug x ws with
+    | none => simp [run,hu] at h
+    | some e =>
+      obtain ⟨a,rest⟩ := e
+      by_cases ha : a=y
+      · subst y; simp [run,hu] at h; subst result
+        rw [unplug_ends hu]; simp only [removed,added]; omega
+      · cases hv : unplug y rest with
+        | none => simp [run,hu,ha,hv] at h
+        | some e =>
+          obtain ⟨b,tail⟩ := e
+          simp [run,hu,ha,hv] at h; subst result
+          rw [unplug_ends hu, unplug_ends hv]; simp only [ends,removed,added]; omega
+
+def applyEdits : List Edit → WireTable → Option WireTable
+  | [], ws => some ws
+  | op::ops, ws => (op.run ws).bind (applyEdits ops)
+
+theorem applyEdits_account {ops : List Edit} {ws result : WireTable} (h : applyEdits ops ws = some result)
+    (p : PortId) : ends p result + (ops.map (Edit.removed p)).sum =
+      ends p ws + (ops.map (Edit.added p)).sum := by
+  induction ops generalizing ws with
+  | nil => cases h; simp
+  | cons op ops ih =>
+    obtain ⟨mid,hop,ht⟩ := Option.bind_eq_some_iff.mp h
+    have := op.account hop p
+    have := ih ht
+    simp only [List.map_cons,List.sum_cons]; omega
+end WireTable
+
+namespace CellVec
+def get (v : CellVec) : CombKind → Nat
+  | .bin .con0 => v.con0
+  | .bin .con1 => v.con1
+  | .bin .dup => v.dup
+  | .era => v.era
+
+def ofCounts (f : CombKind → Nat) : CellVec :=
+  ⟨f (.bin .con0), f (.bin .con1), f (.bin .dup), f .era⟩
+
+@[simp] theorem get_ofCounts (f : CombKind → Nat) (k : CombKind) : (ofCounts f).get k = f k := by
+  cases k with | era => rfl | bin k => cases k <;> rfl
+@[simp] theorem get_add (a b : CellVec) (k : CombKind) : (a+b).get k = a.get k + b.get k := by
+  cases k with | era => rfl | bin k => cases k <;> rfl
+theorem ext_get {a b : CellVec} (h : ∀ k, a.get k = b.get k) : a=b := by
+  cases a; cases b
+  exact CellVec.mk.injEq .. |>.mpr ⟨h (.bin .con0),h (.bin .con1),h (.bin .dup),h .era⟩
+end CellVec
+
+namespace Slot
+open WireTable
+
+def pins (p : PortId) : Slot → Nat
+  | (_,none) => 0
+  | (u,some .era) => mark p (u,0)
+  | (u,some (.bin _)) => mark p (u,0) + mark p (u,1) + mark p (u,2)
+
+def capacity (xs : List Slot) (p : PortId) := (xs.map (pins p)).sum
+
+private theorem pins_le_key (p : PortId) (s : Slot) : pins p s ≤ (if s.1=p.1 then 1 else 0) := by
+  obtain ⟨v,i⟩ := p
+  obtain ⟨u,_ | k⟩ := s
+  · simp [pins]
+  by_cases e : u=v
+  · subst v
+    obtain ⟨i,hi⟩ := i
+    have h : i=0 ∨ i=1 ∨ i=2 := by omega
+    rcases h with rfl | rfl | rfl <;> cases k <;> simp +decide [pins,mark,Prod.mk.injEq]
+  · cases k <;> simp [pins,mark,Ne.symm e]
+
+theorem capacity_le (xs : List Slot) (p : PortId) : capacity xs p ≤ (xs.map Prod.fst).count p.1 := by
+  induction xs with
+  | nil => simp [capacity]
+  | cons s xs ih =>
+    have h := pins_le_key p s
+    simp only [capacity,List.map_cons,List.sum_cons,List.count_cons] at *
+    by_cases eq : s.1=p.1 <;> simp [eq] at * <;> omega
+end Slot
+
+/-- Finite address map with explicit free slots, edge table and bath. -/
+structure ArenaData where
+  slots : List Slot
+  edges : WireTable
+  bath : CellVec
+  deriving DecidableEq, Repr
+
+namespace ArenaData
+def live (a : ArenaData) (p : PortId) := Slot.capacity a.slots p = 1
+def wire (a : ArenaData) := a.edges.wire
+
+def liveCellCounts (a : ArenaData) := CellVec.ofCounts fun k => (a.slots.map Prod.snd).count (some k)
+def mass (a : ArenaData) := a.liveCellCounts + a.bath
+
+structure Valid (a : ArenaData) : Prop where
+  keys : ∀ u, (a.slots.map Prod.fst).count u ≤ 1
+  cover : ∀ p, WireTable.ends p a.edges = Slot.capacity a.slots p
+
+theorem Valid.links {a : ArenaData} (h : a.Valid) {p : PortId} (hp : a.live p) :
+    a.live (a.wire p) ∧ a.wire (a.wire p) = p ∧ a.wire p ≠ p := by
+  obtain ⟨hl,inv,ne⟩ := WireTable.reciprocal (ws := a.edges)
+    (fun i => by rw [h.cover]; exact Nat.le_trans (Slot.capacity_le _ _) (h.keys _))
+    ((h.cover p).trans hp)
+  exact ⟨(h.cover _).symm.trans hl,inv,ne⟩
+end ArenaData
+
+structure PortArena extends ArenaData where
+  valid : toArenaData.Valid
+
+namespace PortArena
+theorem wire_involutive (a : PortArena) {p : PortId} (hp : a.live p) :
+    a.wire (a.wire p) = p := (a.valid.links hp).2.1
+theorem no_self_wire (a : PortArena) {p : PortId} (hp : a.live p) :
+    a.wire p ≠ p := (a.valid.links hp).2.2
+end PortArena
+
+/-- Local slot charts. A firing selects these entries up to a permutation of
+    the finite address map. The context can contain any graph, including wires
+    between auxiliary ports of the redex itself. -/
+inductive PortRule where
+  | anni (k : BinKind) (u v : Nat)
+  | eras (k : BinKind) (u v a b : Nat)
+  | void (u v : Nat)
+  | comm (k l : BinKind) (u v a b c d : Nat)
+  deriving DecidableEq, Repr
+
+namespace PortRule
+open WireTable
+private abbrev cell (u : Nat) (k : CombKind) : Slot := (u,some k)
+private abbrev free (u : Nat) : Slot := (u,none)
+
+def before : PortRule → List Slot
+  | .anni k u v => [cell u (.bin k),cell v (.bin k)]
+  | .void u v => [cell u .era,cell v .era]
+  | .eras k u v a b => [cell u (.bin k),cell v .era,free a,free b]
+  | .comm k l u v a b c d => [cell u (.bin k),cell v (.bin l),free a,free b,free c,free d]
+
+def after : PortRule → List Slot
+  | .anni _ u v | .void u v => [free u,free v]
+  | .eras _ u v a b => [free u,free v,cell a .era,cell b .era]
+  | .comm k l u v a b c d => [free u,free v,cell a (.bin l),cell b (.bin l),cell c (.bin k),cell d (.bin k)]
+
+def edits : PortRule → List Edit
+  | .void u v => [.disconnect (u,0) (v,0)]
+  | .anni _ u v => [.disconnect (u,0) (v,0), .splice (u,1) (v,1), .splice (u,2) (v,2)]
+  | .eras _ u v a b => [.disconnect (u,0) (v,0), .move (u,1) (a,0), .move (u,2) (b,0)]
+  | .comm _ _ u v a b c d =>
+    [.disconnect (u,0) (v,0),
+     .move (u,1) (a,0), .move (u,2) (b,0), .move (v,1) (c,0), .move (v,2) (d,0),
+     .link (a,1) (c,1), .link (a,2) (d,1), .link (b,1) (c,2), .link (b,2) (d,2)]
+
+def refund : PortRule → List CombKind
+  | .anni k .. => [.bin k,.bin k]
+  | .eras k .. => [.bin k]
+  | .void .. => [.era,.era]
+  | .comm .. => []
+
+def borrow : PortRule → List CombKind
+  | .eras .. => [.era]
+  | .comm k l .. => [.bin k,.bin l]
+  | _ => []
+
+def allowed : PortRule → Prop
+  | .comm k l .. => k ≠ l
+  | _ => True
+
+def settle (r : PortRule) (bath : CellVec) : CellVec :=
+  CellVec.ofCounts fun k => bath.get k - r.borrow.count k + r.refund.count k
+
+/-- A framed local rewrite. Its guards concern the input slots, principal
+    connection, and available monomers. The result uses the computed wire edits. -/
+inductive Fires (r : PortRule) (a : ArenaData) : ArenaData → Prop where
+  | apply (rest : List Slot) (ws : WireTable)
+      (slots : a.slots.Perm (r.before ++ rest)) (rule : r.allowed)
+      (funded : ∀ k, r.borrow.count k ≤ a.bath.get k)
+      (run : applyEdits r.edits a.edges = some ws) :
+      Fires r a ⟨r.after ++ rest,ws,r.settle a.bath⟩
+
+private theorem pin_account (r : PortRule) (p : PortId) :
+    Slot.capacity r.after p + (r.edits.map (Edit.removed p)).sum =
+    Slot.capacity r.before p + (r.edits.map (Edit.added p)).sum := by
+  cases r <;> simp [Slot.capacity,Slot.pins,before,after,edits,Edit.removed,Edit.added] <;> omega
+
+private theorem cells_account (r : PortRule) (k : CombKind) :
+    (r.after.map Prod.snd).count (some k) + r.refund.count k =
+    (r.before.map Prod.snd).count (some k) + r.borrow.count k := by
+  cases r <;> simp [before,after,refund,borrow,List.count_cons] <;> omega
+
+private theorem same_keys (r : PortRule) : r.after.map Prod.fst = r.before.map Prod.fst := by cases r <;> rfl
+
+theorem Fires.preserves {r : PortRule} {a b : ArenaData} (step : r.Fires a b) (h : a.Valid) :
+    b.Valid ∧ b.mass = a.mass := by
+  cases step with
+  | apply rest ws hs _ funded run =>
+    constructor
+    · constructor
+      · intro u
+        have eq := (hs.map Prod.fst).count_eq u
+        simp only [List.map_append] at eq ⊢
+        rw [same_keys,← eq]; exact h.keys u
+      · intro p
+        have frame := hs.map (Slot.pins p)
+        have sumEq {x y : List Nat} (e : x.Perm y) : x.sum=y.sum := by
+          induction e <;> simp_all [Nat.add_left_comm]
+        have src := sumEq frame
+        simp only [List.map_append,List.sum_append] at src
+        have eq := applyEdits_account run p
+        have localPins := pin_account r p
+        rw [h.cover] at eq
+        simp only [Slot.capacity,List.map_append,List.sum_append] at *
+        omega
+    · apply CellVec.ext_get
+      intro k
+      have eq := (hs.map Prod.snd).count_eq (some k)
+      have localCells := cells_account r k
+      have budget := funded k
+      simp only [List.map_append,List.count_append] at eq
+      simp only [ArenaData.mass, CellVec.get_add, ArenaData.liveCellCounts, settle, CellVec.get_ofCounts,
+        List.map_append,List.count_append]
+      omega
+
+end PortRule
+
+namespace PortRule
+
+/-- Select actual entries by address and occupancy. A second request for the
+    same slot fails in a valid arena, as does allocation at an occupied slot. -/
+def selectSlots : List Slot → List Slot → Option (List Slot)
+  | [], xs => some xs
+  | s::ss, xs => if s ∈ xs then selectSlots ss (xs.erase s) else none
+
+theorem selectSlots_perm {wanted xs rest : List Slot} (h : selectSlots wanted xs = some rest) :
+    xs.Perm (wanted++rest) := by
+  induction wanted generalizing xs with
+  | nil => cases h; exact .refl _
+  | cons s ss ih =>
+    simp only [selectSlots] at h
+    split at h
+    · rename_i hm
+      exact (List.perm_cons_erase hm).trans (.cons s (ih h))
+    · contradiction
+
+instance (r : PortRule) : Decidable r.allowed := by cases r <;> unfold allowed <;> infer_instance
+
+private instance (P : CombKind → Prop) [∀ k, Decidable (P k)] : Decidable (∀ k, P k) :=
+  decidable_of_iff (P (.bin .con0) ∧ P (.bin .con1) ∧ P (.bin .dup) ∧ P .era) (by
+    constructor
+    · rintro ⟨a,b,c,d⟩ (_|_)
+      · rename_i k; cases k <;> assumption
+      · exact d
+    · intro h; exact ⟨h _,h _,h _,h _⟩)
+
+def execute (r : PortRule) (a : ArenaData) : Option {b // r.Fires a b} :=
+  if hr : r.allowed then
+    if hf : ∀ k, r.borrow.count k ≤ a.bath.get k then
+      match hs : selectSlots r.before a.slots with
+      | none => none
+      | some rest =>
+        match hw : WireTable.applyEdits r.edits a.edges with
+        | none => none
+        | some ws => some ⟨_,.apply rest ws (selectSlots_perm hs) hr hf hw⟩
+    else none
+  else none
+
+def fire? (r : PortRule) (a : PortArena) : Option PortArena :=
+  (r.execute a.toArenaData).map fun ⟨b,step⟩ => ⟨b,(step.preserves a.valid).1⟩
+
+theorem fire?_sound {r : PortRule} {a b : PortArena} (h : r.fire? a = some b) :
+    r.Fires a.toArenaData b.toArenaData := by
+  unfold fire? at h
+  cases he : r.execute a.toArenaData with
+  | none => simp [he] at h
+  | some v => rw [he] at h; cases h; exact v.property
+end PortRule
+
+def anniStep (a : PortArena) (k : BinKind) (u v : Nat) := (PortRule.anni k u v).fire? a
+def erasStep (a : PortArena) (k : BinKind) (u v x y : Nat) := (PortRule.eras k u v x y).fire? a
+def voidStep (a : PortArena) (u v : Nat) := (PortRule.void u v).fire? a
+def commStep (a : PortArena) (k l : BinKind) (u v x y z t : Nat) := (PortRule.comm k l u v x y z t).fire? a
+
+theorem concrete_step_conservation {r : PortRule} {a b : PortArena} (h : r.fire? a = some b)
+    {initialMass : CellVec} (hm : a.liveCellCounts + a.bath = initialMass) :
+    (∀ p, b.live p → b.live (b.wire p) ∧ b.wire (b.wire p) = p ∧ b.wire p ≠ p) ∧
+    b.liveCellCounts + b.bath = initialMass := by
+  obtain ⟨valid,mass⟩ := (PortRule.fire?_sound h).preserves a.valid
+  exact ⟨fun _ hp => valid.links hp,mass.trans hm⟩
+
+/-- Connectivity regressions distinguish pin permutations with the same end
+    counts. The four boundary neighbours have distinct addresses. -/
+private def boundaryWires : WireTable :=
+  [((0,0),(1,0)),((0,1),(6,0)),((0,2),(7,0)),((1,1),(8,0)),((1,2),(9,0))]
+
+theorem anni_boundary_exact :
+    WireTable.applyEdits (PortRule.anni .dup 0 1).edits boundaryWires =
+      some [((7,0),(9,0)),((6,0),(8,0))] := by decide
+
+theorem comm_square_exact :
+    let r := PortRule.comm .con0 .dup 0 1 2 3 4 5
+    (WireTable.applyEdits r.edits boundaryWires).map (fun ws =>
+      [(2,0),(3,0),(4,0),(5,0),(2,1),(2,2),(3,1),(3,2)].map ws.wire) =
+      some [(6,0),(7,0),(8,0),(9,0),(4,1),(5,1),(4,2),(5,2)] := by decide
+
+theorem anni_internal_path :
+    let ws : WireTable := [((0,0),(1,0)),((0,1),(6,0)),((1,1),(0,2)),((1,2),(9,0))]
+    WireTable.applyEdits (PortRule.anni .dup 0 1).edits ws = some [((6,0),(9,0))] := by decide
+
+namespace ArenaData
+
+private def enumeratePins : Slot → List PortId
+  | (_,none) => []
+  | (u,some .era) => [(u,0)]
+  | (u,some (.bin _)) => [(u,0),(u,1),(u,2)]
+
+private def enumerateEnds (ws : WireTable) := ws.flatMap fun (a,b) => [a,b]
+
+private theorem count_cons_port (p q : PortId) (xs : List PortId) :
+    (q::xs).count p = WireTable.mark p q + xs.count p := by
+  by_cases h : p=q
+  · subst q; simp [WireTable.mark,Nat.add_comm]
+  · simp [WireTable.mark,h,Ne.symm h]
+
+private theorem count_ends (ws : WireTable) (p : PortId) :
+    (enumerateEnds ws).count p = ws.ends p := by
+  induction ws with
+  | nil => rfl
+  | cons e ws ih =>
+    obtain ⟨x,y⟩ := e
+    simp only [enumerateEnds,List.flatMap_cons,List.cons_append,List.nil_append,count_cons_port,
+      WireTable.ends] at *
+    rw [ih]; omega
+
+private theorem count_pins (ss : List Slot) (p : PortId) :
+    (ss.flatMap enumeratePins).count p = Slot.capacity ss p := by
+  induction ss with
+  | nil => rfl
+  | cons s ss ih =>
+    rw [List.flatMap_cons,List.count_append,ih]
+    simp only [Slot.capacity,List.map_cons,List.sum_cons]
+    congr 1
+    obtain ⟨u,_|k⟩ := s
+    · rfl
+    cases k <;> simp only [enumeratePins,Slot.pins,count_cons_port,List.count_nil,Nat.add_zero] <;> omega
+
+/-- A decidable constructor from a raw finite slot map and undirected table.
+    Counts prove equivalence to the pointwise matching specification. -/
+theorem valid_iff (a : ArenaData) : a.Valid ↔
+    (a.slots.map Prod.fst).Nodup ∧ (enumerateEnds a.edges).Perm (a.slots.flatMap enumeratePins) := by
+  rw [List.nodup_iff_count,List.perm_iff_count]
+  simp only [count_ends,count_pins]
+  exact ⟨fun h => ⟨h.keys,h.cover⟩, fun ⟨k,c⟩ => ⟨k,c⟩⟩
+
+instance (a : ArenaData) : Decidable a.Valid := decidable_of_iff _ a.valid_iff.symm
+
+def certify (a : ArenaData) : Option PortArena := if h : a.Valid then some ⟨a,h⟩ else none
+
+end ArenaData
+
+/-- A full finite-bath COMM firing through the public entry point. All four
+    outside neighbours are erasers and the two borrowed species exhaust the bath. -/
+theorem comm_execution :
+    let src : ArenaData := ⟨(PortRule.comm .con0 .dup 0 1 2 3 4 5).before ++
+      [6,7,8,9].map (fun i => (i,some .era)), boundaryWires, ⟨1,0,1,0⟩⟩
+    ((src.certify.bind fun a => commStep a .con0 .dup 0 1 2 3 4 5).map
+      fun b => (b.liveCellCounts,b.bath,b.wire (2,2))) =
+      some (⟨2,0,2,4⟩,⟨0,0,0,0⟩,(5,1)) := by decide
+
+/-- The other three arena entry points refund resources and expose the predicted
+    neighbours, including the internal auxiliary wire in the ERAS example. -/
+theorem anni_eras_void_execution :
+    let n : ArenaData := ⟨(PortRule.anni .dup 0 1).before ++
+      [6,7,8,9].map (fun i => (i,some .era)),boundaryWires,CellVec.zero⟩
+    let e : ArenaData := ⟨(PortRule.eras .con1 0 1 2 3).before,
+      [((0,0),(1,0)),((0,1),(0,2))],⟨0,0,0,1⟩⟩
+    let v : ArenaData := ⟨(PortRule.void 2 3).before,[((2,0),(3,0))],CellVec.zero⟩
+    ((n.certify.bind fun a => anniStep a .dup 0 1).map
+      fun b => (b.liveCellCounts,b.bath,b.wire (6,0))) = some (⟨0,0,0,4⟩,⟨0,0,2,0⟩,(8,0)) ∧
+    ((e.certify.bind fun a => erasStep a .con1 0 1 2 3).map
+      fun b => (b.liveCellCounts,b.bath,b.wire (2,0))) = some (⟨0,0,0,2⟩,⟨0,1,0,0⟩,(3,0)) ∧
+    ((v.certify.bind fun a => voidStep a 2 3).map
+      fun b => (b.liveCellCounts,b.bath,b.edges)) = some (CellVec.zero,⟨0,0,0,2⟩,[]) := by
+  exact ⟨rfl,rfl,rfl⟩
+
 end Alchemy
