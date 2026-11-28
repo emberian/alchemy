@@ -418,3 +418,555 @@ impl MellKind {
         }
     }
 }
+
+pub const STRUCTURAL: [MellKind; 9] = [
+    Cut, Tensor, Par, BoxLink, Derelict, Contract, Weaken, Copier, Eraser,
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MellBath {
+    pub structural: [u64; 9],
+    pub fuel: u64,
+    pub waste: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rule {
+    Call,
+    Ax,
+    Mp,
+    BoxDerelict,
+    BoxWeaken,
+    BoxContract,
+    Copy(MellKind),
+    CopyAx,
+    Erase(MellKind),
+    EraseAx,
+    Cleave,
+}
+
+impl Rule {
+    /// Declared stoichiometry, checked independently against arena alloc/remove.
+    fn live_delta(self) -> [i8; 9] {
+        match self {
+            Self::Call => [1, 1, 0, 0, 0, 0, 0, 0, 0],
+            Self::Ax => [-1, 0, 0, 0, 0, 0, 0, 0, 0],
+            Self::Mp => [1, -1, -1, 0, 0, 0, 0, 0, 0],
+            Self::BoxDerelict => [0, 0, 0, -1, -1, 0, 0, 0, 0],
+            Self::BoxWeaken => [-1, 0, 0, -1, 0, 0, -1, 0, 1],
+            Self::BoxContract => [1, 0, 0, 1, 0, -1, 0, 1, 0],
+            Self::CopyAx => [0, 0, 0, 0, 0, 0, 0, -2, 0],
+            Self::EraseAx => [0, 0, 0, 0, 0, 0, 0, 0, -2],
+            Self::Cleave => [0, -1, 0, 0, 0, 0, 0, 0, 0],
+            Self::Copy(g) | Self::Erase(g) => {
+                let mut delta = [0; 9];
+                let copying = matches!(self, Self::Copy(_));
+                delta[g as usize] = if copying { 1 } else { -1 };
+                let agent = if copying { Copier } else { Eraser };
+                delta[agent as usize] = g.ports() as i8 - 2;
+                delta
+            }
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct MellReaction {
+    pub products: Vec<MellSpecies>,
+    pub trace: Vec<Rule>,
+    pub peak_borrowed: [u64; 9],
+}
+
+struct Ledger {
+    initial: MellBath,
+    bath: MellBath,
+    total: [u128; 9],
+    trace: Vec<Rule>,
+    peak: [u64; 9],
+}
+
+impl Ledger {
+    fn new(bath: MellBath, live: [u64; 9]) -> Self {
+        let total = std::array::from_fn(|i| u128::from(bath.structural[i]) + u128::from(live[i]));
+        Self {
+            initial: bath,
+            bath,
+            total,
+            trace: Vec::new(),
+            peak: [0; 9],
+        }
+    }
+
+    fn exchange(&mut self, rule: Rule) -> Result<(), MellError> {
+        let mut next = self.bath;
+        for (i, delta) in rule.live_delta().into_iter().enumerate() {
+            let available = next.structural[i];
+            next.structural[i] = if delta > 0 {
+                available
+                    .checked_sub(delta as u64)
+                    .ok_or(MellError::Missing(STRUCTURAL[i]))?
+            } else {
+                available
+                    .checked_add((-delta) as u64)
+                    .ok_or(MellError::Capacity)?
+            };
+        }
+        if rule == Rule::BoxContract {
+            next.fuel = next.fuel.checked_sub(1).ok_or(MellError::NoFuel)?;
+            next.waste = next.waste.checked_add(1).ok_or(MellError::Capacity)?;
+        }
+        self.bath = next;
+        Ok(())
+    }
+
+    fn audit(&self, live: [u64; 9]) {
+        for (i, count) in live.into_iter().enumerate() {
+            assert_eq!(
+                u128::from(self.bath.structural[i]) + u128::from(count),
+                self.total[i],
+                "MELL mass changed for {:?}",
+                STRUCTURAL[i]
+            );
+        }
+        assert_eq!(
+            u128::from(self.bath.fuel) + u128::from(self.bath.waste),
+            u128::from(self.initial.fuel) + u128::from(self.initial.waste)
+        );
+    }
+}
+
+// Ground or schematic monotypes are interned in dual pairs. Logical rules move
+// fixed-size IDs; the pair of immutable annotations may be shared by many cells.
+type Ty = usize;
+#[derive(Default)]
+struct Types {
+    ids: HashMap<F, Ty>,
+    formulas: Vec<F>,
+}
+
+impl Types {
+    fn intern(&mut self, f: F) -> Ty {
+        if let Some(&id) = self.ids.get(&f) {
+            return id;
+        }
+        let id = self.formulas.len();
+        let dual = f.dual();
+        self.ids.insert(f.clone(), id);
+        self.ids.insert(dual.clone(), id ^ 1);
+        self.formulas.extend([f, dual]);
+        id
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Cell {
+    kind: MellKind,
+    types: [Ty; 3],
+    peers: [Port; 3],
+}
+
+fn port(node: usize, slot: usize) -> Port {
+    assert!(node < (u32::MAX >> 2) as usize);
+    Port::new(node as u32, slot as u8)
+}
+
+#[derive(Default)]
+pub struct MellArena {
+    cells: Vec<Option<Cell>>,
+    types: Types,
+    live: [u64; 9],
+    cuts: Vec<usize>,
+    agents: Vec<usize>,
+}
+
+impl MellArena {
+    fn cell(&self, id: usize) -> Cell {
+        self.cells[id].expect("live port endpoint")
+    }
+    fn ty(&self, p: Port) -> Ty {
+        self.cell(p.node()).types[p.slot()]
+    }
+    fn alloc(&mut self, kind: MellKind, types: [Ty; 3]) -> Port {
+        let id = self.cells.len();
+        let p = port(id, 0);
+        self.cells.push(Some(Cell {
+            kind,
+            types,
+            peers: [Port::NONE; 3],
+        }));
+        if let Some(i) = kind.inventory() {
+            self.live[i] += 1;
+        }
+        match kind {
+            Cut => self.cuts.push(id),
+            Copier | Eraser => self.agents.push(id),
+            _ => {}
+        }
+        p
+    }
+
+    fn remove(&mut self, id: usize) {
+        let cell = self.cells[id].take().expect("remove a live cell once");
+        if let Some(i) = cell.kind.inventory() {
+            self.live[i] -= 1;
+        }
+    }
+
+    fn link(&mut self, a: Port, b: Port) {
+        assert_eq!(self.ty(a), self.ty(b), "wire type");
+        assert_ne!(
+            self.cell(a.node()).kind.output(a.slot()),
+            self.cell(b.node()).kind.output(b.slot()),
+            "wire direction"
+        );
+        self.cells[a.node()].as_mut().unwrap().peers[a.slot()] = b;
+        self.cells[b.node()].as_mut().unwrap().peers[b.slot()] = a;
+    }
+
+    fn gate(&mut self, kind: MellKind, result: Ty, premises: &[Port]) -> Port {
+        assert_eq!(premises.len() + 1, kind.ports());
+        let mut types = [result; 3];
+        for (i, &p) in premises.iter().enumerate() {
+            types[i + 1] = self.ty(p);
+        }
+        let gate = self.alloc(kind, types);
+        for (i, &p) in premises.iter().enumerate() {
+            self.link(port(gate.node(), i + 1), p);
+        }
+        gate
+    }
+
+    fn cut(&mut self, a: Port, b: Port) {
+        let t = self.ty(a);
+        assert_eq!(t ^ 1, self.ty(b), "dual cut");
+        let c = self.alloc(Cut, [t, t ^ 1, 0]);
+        self.link(c, a);
+        self.link(port(c.node(), 1), b);
+    }
+
+    fn ax(&mut self, t: Ty) -> [Port; 2] {
+        let p = self.alloc(Ax, [t, t ^ 1, 0]);
+        [p, port(p.node(), 1)]
+    }
+
+    fn agent(&mut self, kind: MellKind, target: Port) -> Port {
+        let p = self.alloc(kind, [self.ty(target); 3]);
+        self.link(p, target);
+        p
+    }
+
+    fn load(
+        &mut self,
+        net: &N,
+        offset: u16,
+        subst: &Substitution,
+        ax_ends: &mut HashMap<u32, Port>,
+    ) -> Result<Port, MellError> {
+        Ok(match net {
+            N::Ax(id, f) => {
+                let ty = self.types.intern(subst.apply(&f.fresh(offset)?));
+                if let Some(p) = ax_ends.remove(id) {
+                    assert_eq!(self.ty(p), ty);
+                    p
+                } else {
+                    let [p, q] = self.ax(ty);
+                    ax_ends.insert(*id, q);
+                    p
+                }
+            }
+            N::Weaken(f) => {
+                let t = self
+                    .types
+                    .intern(F::why_not(subst.apply(&f.fresh(offset)?)));
+                self.gate(Weaken, t, &[])
+            }
+            N::Box(a) | N::Derelict(a) => {
+                let p = self.load(a, offset, subst, ax_ends)?;
+                let f = self.types.formulas[self.ty(p)].clone();
+                let ty = self.types.intern(if matches!(net, N::Box(_)) {
+                    F::bang(f)
+                } else {
+                    F::why_not(f)
+                });
+                self.gate(net.kind(), ty, &[p])
+            }
+            N::Tensor(a, b) | N::Par(a, b) | N::Contract(a, b) => {
+                let p = self.load(a, offset, subst, ax_ends)?;
+                let q = self.load(b, offset, subst, ax_ends)?;
+                let left = self.ty(p);
+                let right = self.ty(q);
+                let ty = if matches!(net, N::Contract(..)) {
+                    assert_eq!(left, right);
+                    left
+                } else {
+                    let a = self.types.formulas[left].clone();
+                    let b = self.types.formulas[right].clone();
+                    self.types.intern(if matches!(net, N::Tensor(..)) {
+                        F::tensor(a, b)
+                    } else {
+                        F::par(a, b)
+                    })
+                };
+                self.gate(net.kind(), ty, &[p, q])
+            }
+        })
+    }
+
+    fn step(
+        &mut self,
+        ledger: &mut Ledger,
+        rule: Rule,
+        rewrite: impl FnOnce(&mut Self),
+    ) -> Result<(), MellError> {
+        ledger.exchange(rule)?;
+        rewrite(self);
+        ledger.audit(self.live);
+        for (i, peak) in ledger.peak.iter_mut().enumerate() {
+            *peak =
+                (*peak).max(ledger.initial.structural[i].saturating_sub(ledger.bath.structural[i]));
+        }
+        ledger.trace.push(rule);
+        Ok(())
+    }
+
+    fn reduce_cut(&mut self, id: usize, ledger: &mut Ledger) -> Result<(), MellError> {
+        let [p, q, _] = self.cell(id).peers;
+        let (left, right) = (self.cell(p.node()), self.cell(q.node()));
+        if left.kind == Ax || right.kind == Ax {
+            let (end, other) = if left.kind == Ax { (p, q) } else { (q, p) };
+            let far = self.cell(end.node()).peers[end.slot() ^ 1];
+            return self.step(ledger, Rule::Ax, |net| {
+                net.remove(id);
+                net.remove(end.node());
+                if other.node() != end.node() {
+                    net.link(far, other);
+                }
+            });
+        }
+        let (a, b) = if matches!(left.kind, Tensor | BoxLink) {
+            (left, right)
+        } else {
+            (right, left)
+        };
+        let rule = match (a.kind, b.kind) {
+            (Tensor, Par) => Rule::Mp,
+            (BoxLink, Derelict) => Rule::BoxDerelict,
+            (BoxLink, Contract) => Rule::BoxContract,
+            (BoxLink, Weaken) => Rule::BoxWeaken,
+            _ => return Err(MellError::InvalidNet("stuck cut")),
+        };
+        self.step(ledger, rule, |net| {
+            net.remove(id);
+            net.remove(p.node());
+            net.remove(q.node());
+            let x = a.peers[1];
+            match rule {
+                Rule::Mp => {
+                    net.cut(x, b.peers[1]);
+                    net.cut(a.peers[2], b.peers[2]);
+                }
+                Rule::BoxDerelict => net.cut(x, b.peers[1]),
+                Rule::BoxWeaken => {
+                    net.agent(Eraser, x);
+                }
+                Rule::BoxContract => {
+                    let delta = net.agent(Copier, x);
+                    for branch in 1..=2 {
+                        let shell = net.gate(BoxLink, a.types[0], &[port(delta.node(), branch)]);
+                        net.cut(shell, b.peers[branch]);
+                    }
+                }
+                _ => unreachable!(),
+            }
+        })
+    }
+
+    fn propagate(&mut self, id: usize, ledger: &mut Ledger) -> Result<(), MellError> {
+        let agent = self.cell(id);
+        let target = agent.peers[0];
+        let gate = self.cell(target.node());
+        let copying = agent.kind == Copier;
+        if gate.kind == Ax {
+            let mate = gate.peers[target.slot() ^ 1];
+            let other = self.cell(mate.node());
+            // The first arrival waits. The second arrival sees both frontiers.
+            if mate.slot() != 0 || other.kind != agent.kind {
+                return Ok(());
+            }
+            assert_eq!(agent.types[0] ^ 1, other.types[0]);
+            let rule = if copying { Rule::CopyAx } else { Rule::EraseAx };
+            return self.step(ledger, rule, |net| {
+                net.remove(id);
+                net.remove(mate.node());
+                net.remove(target.node());
+                if copying {
+                    for branch in 1..=2 {
+                        let [p, q] = net.ax(agent.types[0]);
+                        net.link(p, agent.peers[branch]);
+                        net.link(q, other.peers[branch]);
+                    }
+                }
+            });
+        }
+        assert!(matches!(
+            gate.kind,
+            Tensor | Par | Derelict | Contract | Weaken | BoxLink
+        ));
+        assert_eq!(target.slot(), 0);
+        let rule = if copying {
+            Rule::Copy(gate.kind)
+        } else {
+            Rule::Erase(gate.kind)
+        };
+        self.step(ledger, rule, |net| {
+            net.remove(id);
+            net.remove(target.node());
+            let mut copies = [Port::NONE; 2];
+            if copying {
+                for (j, copy) in copies.iter_mut().enumerate() {
+                    *copy = net.alloc(gate.kind, gate.types);
+                    net.link(*copy, agent.peers[j + 1]);
+                }
+            }
+            for i in 1..gate.kind.ports() {
+                let child = net.agent(agent.kind, gate.peers[i]);
+                if copying {
+                    for (j, copy) in copies.iter().enumerate() {
+                        net.link(port(child.node(), j + 1), port(copy.node(), i));
+                    }
+                }
+            }
+        })
+    }
+
+    /// Test the packaging condition with the root tensor removed.
+    fn separates(&self, tensor: usize) -> bool {
+        let [_, left, right] = self.cell(tensor).peers;
+        let mut seen = std::collections::HashSet::from([tensor]);
+        let mut stack = vec![left.node()];
+        while let Some(id) = stack.pop() {
+            if id == right.node() {
+                return false;
+            }
+            if seen.insert(id) {
+                let g = self.cell(id);
+                stack.extend(g.peers[..g.kind.ports()].iter().map(|p| p.node()));
+            }
+        }
+        true
+    }
+
+    fn read(&self, p: Port, seen: &mut std::collections::HashSet<Port>) -> N {
+        assert!(seen.insert(p), "overlapping proof conclusions");
+        let g = self.cell(p.node());
+        let child = |i: usize, seen: &mut _| Box::new(self.read(g.peers[i], seen));
+        match g.kind {
+            Ax => N::Ax(p.node_u32(), self.types.formulas[self.ty(p)].clone()),
+            Weaken => {
+                let F::WhyNot(f) = &self.types.formulas[self.ty(p)] else {
+                    unreachable!()
+                };
+                N::Weaken(*f.clone())
+            }
+            Tensor => N::Tensor(child(1, seen), child(2, seen)),
+            Par => N::Par(child(1, seen), child(2, seen)),
+            Contract => N::Contract(child(1, seen), child(2, seen)),
+            Derelict => N::Derelict(child(1, seen)),
+            BoxLink => N::Box(child(1, seen)),
+            _ => unreachable!("transient in normal product"),
+        }
+    }
+
+    fn products(&mut self, cap: Port, ledger: &mut Ledger) -> Result<Vec<MellSpecies>, MellError> {
+        let mut roots = vec![cap];
+        let mut products = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        while let Some(cap) = roots.pop() {
+            let p = self.cell(cap.node()).peers[0];
+            let g = self.cell(p.node());
+            if g.kind == Tensor && self.separates(p.node()) {
+                self.step(ledger, Rule::Cleave, |net| {
+                    net.remove(p.node());
+                    net.remove(cap.node());
+                    for &child in g.peers[1..=2].iter().rev() {
+                        let cap = net.alloc(Cap, [net.ty(child); 3]);
+                        net.link(cap, child);
+                        roots.push(cap);
+                    }
+                })?;
+            } else {
+                products.push(self.read(p, &mut seen).canonicalize()?);
+            }
+        }
+        // Include massless axiom ends in the orphan check.
+        let outputs: usize = self
+            .cells
+            .iter()
+            .flatten()
+            .map(|g| (0..g.kind.ports()).filter(|&s| g.kind.output(s)).count())
+            .sum();
+        assert_eq!(seen.len(), outputs, "orphan proof component");
+        let mut mass = [0; 9];
+        for species in &products {
+            for (count, add) in mass.iter_mut().zip(species.mass()) {
+                *count += add;
+            }
+        }
+        ledger.audit(mass);
+        Ok(products)
+    }
+
+    /// Freshen both species in disjoint scopes, instantiate every port, then
+    /// cut the operator against the application context. A failed transaction
+    /// discards its private arena and bath. Inputs are immutable species.
+    pub fn collide(
+        op: &MellSpecies,
+        arg: &MellSpecies,
+        bath: &mut MellBath,
+    ) -> Result<MellReaction, MellError> {
+        let F::Par(domain_neg, cod) = &op.scheme.body else {
+            return Err(MellError::NotArrow);
+        };
+        let offset = op.scheme.num_vars;
+        let arg_type = arg.scheme.body.fresh(offset)?;
+        let subst = arg_type.unify(&domain_neg.dual())?;
+        let mut net = Self::default();
+        let mut ends = HashMap::new();
+        let operator = net.load(op.net(), 0, &subst, &mut ends)?;
+        assert!(ends.is_empty());
+        let argument = net.load(arg.net(), offset, &subst, &mut ends)?;
+        assert!(ends.is_empty());
+
+        let mut ledger = Ledger::new(*bath, net.live);
+        let result = net.types.intern(subst.apply(cod));
+        let cap = net.alloc(Cap, [result; 3]);
+        net.step(&mut ledger, Rule::Call, |net| {
+            let [value, negative] = net.ax(result);
+            net.link(cap, value);
+            let context = net.gate(Tensor, net.ty(operator) ^ 1, &[argument, negative]);
+            net.cut(operator, context);
+        })?;
+        while !net.cuts.is_empty() || !net.agents.is_empty() {
+            if let Some(id) = net.agents.pop() {
+                if net.cells[id].is_some() {
+                    net.propagate(id, &mut ledger)?;
+                }
+            } else {
+                assert_eq!(
+                    net.live[Copier as usize] + net.live[Eraser as usize],
+                    0,
+                    "incomplete box wave"
+                );
+                let id = net.cuts.pop().unwrap();
+                net.reduce_cut(id, &mut ledger)?;
+            }
+        }
+        let products = net.products(cap, &mut ledger)?;
+        *bath = ledger.bath;
+        Ok(MellReaction {
+            products,
+            trace: ledger.trace,
+            peak_borrowed: ledger.peak,
+        })
+    }
+}
