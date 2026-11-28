@@ -807,8 +807,8 @@ impl Package {
         ScratchBuilder::build(|b| {
             use CellKind::{Con0 as A, Con1 as B, Dup as D, Era as E};
             let kinds = [
-                A, A, A, A, A, D, A, A, A, A, A, A, A, B, B, B, B, B, B, E, A, A, A, A, A, A, A,
-                A, A,
+                A, A, A, A, A, D, A, A, A, A, A, A, A, B, B, B, B, B, B, E, A, A, A, A, A, A, A, A,
+                A,
             ];
             let ids: Vec<u32> = kinds.iter().map(|&k| b.add_cell(k)).collect();
             let p = |idx: usize, slot: u8| Port::new(ids[idx], slot);
@@ -1123,7 +1123,9 @@ impl ScratchArena {
     }
 
     pub fn extract_canonical_package(&self, cap_id: u32) -> Option<Package> {
-        self.extract_canonical_with_count(cap_id).ok().map(|(p, _)| p)
+        self.extract_canonical_with_count(cap_id)
+            .ok()
+            .map(|(p, _)| p)
     }
 
     /// Execute a transactional collision `app(op, arg)` coupled to `bath`:
@@ -1172,7 +1174,11 @@ impl ScratchArena {
         self.link_active(Port::new(app_id, 2), Port::new(cap_id, 0));
 
         let mut steps = 0usize;
-        while let Some((u, v)) = self.refund_q.pop_front().or_else(|| self.spend_q.pop_front()) {
+        while let Some((u, v)) = self
+            .refund_q
+            .pop_front()
+            .or_else(|| self.spend_q.pop_front())
+        {
             // Confirm `(u, v)` is still a live principal-to-principal active pair.
             let ku = self.kinds[u as usize];
             let kv = self.kinds[v as usize];
@@ -1414,9 +1420,7 @@ impl ScratchArena {
             for s in 0..k.port_count() {
                 let nxt = self.ports[nid as usize][s].node_u32();
                 if nxt == ten_id || nxt == cap_id {
-                    if nid == p1.node_u32()
-                        && self.ports[nid as usize][s] == Port::new(ten_id, 1)
-                    {
+                    if nid == p1.node_u32() && self.ports[nid as usize][s] == Port::new(ten_id, 1) {
                         continue;
                     }
                     // If `p1`'s component reaches `Port::new(ten_id, 2)`, they are connected!
@@ -1436,15 +1440,7 @@ impl ScratchArena {
 
     /// Exact switchboard splicing for `ANNI` between binary cells `u` and `v`,
     /// handling all combinations of internal wires among `{u:1, u:2, v:1, v:2}`!
-    fn splice_annihilation_pair(
-        &mut self,
-        u: u32,
-        v: u32,
-        u1: Port,
-        u2: Port,
-        v1: Port,
-        v2: Port,
-    ) {
+    fn splice_annihilation_pair(&mut self, u: u32, v: u32, u1: Port, u2: Port, v1: Port, v2: Port) {
         let internal = [
             Port::new(u, 1),
             Port::new(u, 2),

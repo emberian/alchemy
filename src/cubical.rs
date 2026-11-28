@@ -96,9 +96,7 @@ impl DimArena {
         let id = DimId(self.nodes.len() as u32);
         let v = (lit >> 1) as u32;
         let bit = if v < 64 { 1u64 << v } else { 0 };
-        let mask = bit
-            | self.support_masks[low.0 as usize]
-            | self.support_masks[high.0 as usize];
+        let mask = bit | self.support_masks[low.0 as usize] | self.support_masks[high.0 as usize];
         self.nodes.push(n);
         self.support_masks.push(mask);
         self.intern.insert(n, id);
@@ -752,11 +750,7 @@ impl CubicalEngine {
         // 2. Prune impossible (`BOT`) walls and canonicalize:
         let mut clean = Vec::with_capacity(walls.len());
         let mut mask = self.val_support[cap.0 as usize];
-        let comp_bit = if comp_var < 64 {
-            1u64 << comp_var
-        } else {
-            0
-        };
+        let comp_bit = if comp_var < 64 { 1u64 << comp_var } else { 0 };
         for w in walls {
             if w.guard == CofId::BOT {
                 continue;
@@ -799,13 +793,7 @@ impl CubicalEngine {
     }
 
     /// Substitute a single dimension `var := target` inside `val` under `locus`.
-    pub fn subst_single_dim(
-        &mut self,
-        val: ValId,
-        var: u16,
-        target: DimId,
-        locus: CofId,
-    ) -> ValId {
+    pub fn subst_single_dim(&mut self, val: ValId, var: u16, target: DimId, locus: CofId) -> ValId {
         let supp = self.val_support[val.0 as usize];
         if var < 64 && ((supp >> var) & 1) == 0 {
             self.stats.reindex_support_skips += 1;
@@ -852,10 +840,9 @@ impl CubicalEngine {
         }
 
         let res = match self.vals[val.0 as usize].clone() {
-            ValNode::Int(_)
-            | ValNode::S1Base
-            | ValNode::SuspNorth(_)
-            | ValNode::SuspSouth(_) => val,
+            ValNode::Int(_) | ValNode::S1Base | ValNode::SuspNorth(_) | ValNode::SuspSouth(_) => {
+                val
+            }
             ValNode::S1Loop(r) => {
                 let r2 = self.dims.subst(r, canon_sid);
                 let r2 = self.simplify_dim_on_locus(r2, proj_locus);
@@ -1125,13 +1112,7 @@ impl CubicalEngine {
 
     /// Join loop `ℓ(x, y)(path_var) : Ω(S¹ ∗ S¹)` (`Ljungström–Mörtberg` §6.2, p. 27):
     /// `ℓ(x, y) = (push(⋆, ⋆) · push(x, ⋆)⁻¹) · (push(x, y) · push(⋆, y)⁻¹)`.
-    pub fn join_torus_loop(
-        &mut self,
-        x: ValId,
-        y: ValId,
-        path_var: u16,
-        comp_base: u16,
-    ) -> ValId {
+    pub fn join_torus_loop(&mut self, x: ValId, y: ValId, path_var: u16, comp_base: u16) -> ValId {
         let base = self.mk_s1_base();
         let pv = self.dims.var(path_var);
         let npv = self.dims.not_var(path_var);
@@ -1327,7 +1308,10 @@ impl CubicalEngine {
         if x == self.mk_s1_base() {
             return y;
         }
-        match (self.vals[x.0 as usize].clone(), self.vals[y.0 as usize].clone()) {
+        match (
+            self.vals[x.0 as usize].clone(),
+            self.vals[y.0 as usize].clone(),
+        ) {
             (ValNode::S1Loop(rx), _) => {
                 // `μ(loop rx, y)`: path in `rx` from `y` to `y` winding once around `loop`!
                 // When `y = loop ry`, on the diagonal/square `(rx, ry)` this is `(loop rx · loop ry)`.

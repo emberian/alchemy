@@ -5,7 +5,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 
-use crate::inet::{AbortReason, Bath, CellKind, Package, Port, ReduceConfig, ScratchArena, ScratchBuilder};
+use crate::inet::{
+    AbortReason, Bath, CellKind, Package, Port, ReduceConfig, ScratchArena, ScratchBuilder,
+};
 use crate::mll::{ProofNet, react_fontana_fig7, react_orthodox_cut};
 
 /// Deterministic SplitMix64 generator (zero external dependencies).
@@ -216,7 +218,10 @@ impl CombinatorFlask {
         idx_op: usize,
         idx_arg: usize,
     ) -> Result<Vec<SpeciesId>, AbortReason> {
-        assert_ne!(idx_op, idx_arg, "cannot collide a molecule slot with itself");
+        assert_ne!(
+            idx_op, idx_arg,
+            "cannot collide a molecule slot with itself"
+        );
         assert!(idx_op < self.molecules.len() && idx_arg < self.molecules.len());
         self.total_collisions += 1;
 
@@ -352,7 +357,8 @@ impl CombinatorFlask {
                 let pkg_a = self.species[a.0 as usize].pkg.clone();
                 let pkg_b = self.species[b.0 as usize].pkg.clone();
                 let mut bath_copy = probe_bath;
-                if let Ok(outcome) = scratch.collide_packages(&pkg_a, &pkg_b, &mut bath_copy, self.cfg)
+                if let Ok(outcome) =
+                    scratch.collide_packages(&pkg_a, &pkg_b, &mut bath_copy, self.cfg)
                 {
                     for prod in outcome.products {
                         let pid = self.intern_species(prod, None);
@@ -521,17 +527,12 @@ impl MllVessel {
 /// When `exclude_cleavable_con1` is `true`, omits packages whose root is a principal
 /// `Con1` cell with two disconnected child components (since `CLEAVE` splits those
 /// immediately into two smaller packages).
-pub fn enumerate_reduced_packages(
-    max_cells: usize,
-    exclude_cleavable_con1: bool,
-) -> Vec<Package> {
-    assert!(max_cells <= 5, "exhaustive port-matching enumeration is intended for max_cells <= 5");
-    let alphabet = [
-        CellKind::Con0,
-        CellKind::Con1,
-        CellKind::Dup,
-        CellKind::Era,
-    ];
+pub fn enumerate_reduced_packages(max_cells: usize, exclude_cleavable_con1: bool) -> Vec<Package> {
+    assert!(
+        max_cells <= 5,
+        "exhaustive port-matching enumeration is intended for max_cells <= 5"
+    );
+    let alphabet = [CellKind::Con0, CellKind::Con1, CellKind::Dup, CellKind::Era];
     let mut seen: HashSet<Package> = HashSet::new();
     let mut result: Vec<Package> = Vec::new();
 
@@ -601,8 +602,15 @@ fn enumerate_wirings_for_kinds(
             let mut sb_ports = Vec::with_capacity(ports.len() + 1);
             // Use `ScratchBuilder` only on valid reduced nets; here we construct directly via
             // `try_build_candidate` so cyclic / disconnected matchings are cleanly skipped.
-            if let Some(pkg) = try_build_candidate(&mut arena, &mut ids, &mut sb_ports, kinds, ports, mate, exclude_cleavable_con1)
-                && seen.insert(pkg.clone())
+            if let Some(pkg) = try_build_candidate(
+                &mut arena,
+                &mut ids,
+                &mut sb_ports,
+                kinds,
+                ports,
+                mate,
+                exclude_cleavable_con1,
+            ) && seen.insert(pkg.clone())
             {
                 result.push(pkg);
             }

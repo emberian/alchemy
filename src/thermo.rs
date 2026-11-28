@@ -1453,14 +1453,7 @@ fn figure_experiment(seeds: usize, events: usize) {
                     .values()
                     .map(|&[up, down]| prod(up as f64 / s.time, down as f64 / s.time))
                     .sum();
-                vec![
-                    water,
-                    tv,
-                    edge_imbalance(&s.crossings),
-                    e - h,
-                    o - i,
-                    sigma,
-                ]
+                vec![water, tv, edge_imbalance(&s.crossings), e - h, o - i, sigma]
             },
         );
     }

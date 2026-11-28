@@ -115,14 +115,34 @@ impl fmt::Display for Formula {
 /// Violation of the Danos–Regnier switching criterion.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DrError {
-    PartnerLengthMismatch { expected: usize, got: usize },
-    PartnerOutOfBounds { idx: usize, target: usize },
-    PartnerNotInvolutive { idx: usize },
-    PartnerSelfLoop { idx: usize },
-    AtomPolarityMismatch { idx: usize, target: usize },
-    TooManyParGatesForExhaustiveCheck { par_gates: usize },
-    SwitchingCycle { switching_mask: u64 },
-    SwitchingDisconnected { switching_mask: u64, components: usize },
+    PartnerLengthMismatch {
+        expected: usize,
+        got: usize,
+    },
+    PartnerOutOfBounds {
+        idx: usize,
+        target: usize,
+    },
+    PartnerNotInvolutive {
+        idx: usize,
+    },
+    PartnerSelfLoop {
+        idx: usize,
+    },
+    AtomPolarityMismatch {
+        idx: usize,
+        target: usize,
+    },
+    TooManyParGatesForExhaustiveCheck {
+        par_gates: usize,
+    },
+    SwitchingCycle {
+        switching_mask: u64,
+    },
+    SwitchingDisconnected {
+        switching_mask: u64,
+        components: usize,
+    },
 }
 
 /// Cut-free MLL / MLL_MIX proof-net represented by its conclusion formulas and an
@@ -204,7 +224,8 @@ impl ProofNet {
         };
 
         // Fast path when all conclusion formulas in `self` are pairwise distinct:
-        let has_ties = (1..n_concl).any(|i| self.conclusions[order[i - 1]] == self.conclusions[order[i]]);
+        let has_ties =
+            (1..n_concl).any(|i| self.conclusions[order[i - 1]] == self.conclusions[order[i]]);
         if !has_ties || n_concl > 7 {
             return build_for_order(&order);
         }
@@ -381,10 +402,18 @@ impl ProofNet {
         let mut par_count = 0;
         let mut gates = Vec::new();
         for c in &self.conclusions {
-            build_tree(c, &mut leaf_cursor, &mut total_nodes, &mut par_count, &mut gates);
+            build_tree(
+                c,
+                &mut leaf_cursor,
+                &mut total_nodes,
+                &mut par_count,
+                &mut gates,
+            );
         }
         if par_count >= 24 {
-            return Err(DrError::TooManyParGatesForExhaustiveCheck { par_gates: par_count });
+            return Err(DrError::TooManyParGatesForExhaustiveCheck {
+                par_gates: par_count,
+            });
         }
         if total_nodes == 0 {
             return Ok(());
@@ -421,7 +450,9 @@ impl ProofNet {
             for i in 0..n_leaves {
                 let j = self.partner[i];
                 if i < j && !union(i, j, &mut components) {
-                    return Err(DrError::SwitchingCycle { switching_mask: mask });
+                    return Err(DrError::SwitchingCycle {
+                        switching_mask: mask,
+                    });
                 }
             }
             // Add gate edges according to switching `mask`.
@@ -429,13 +460,17 @@ impl ProofNet {
                 match g {
                     GateNode::Tensor(l, r) => {
                         if !union(gid, l, &mut components) || !union(gid, r, &mut components) {
-                            return Err(DrError::SwitchingCycle { switching_mask: mask });
+                            return Err(DrError::SwitchingCycle {
+                                switching_mask: mask,
+                            });
                         }
                     }
                     GateNode::Par(l, r, pidx) => {
                         let chosen = if ((mask >> pidx) & 1) == 0 { l } else { r };
                         if !union(gid, chosen, &mut components) {
-                            return Err(DrError::SwitchingCycle { switching_mask: mask });
+                            return Err(DrError::SwitchingCycle {
+                                switching_mask: mask,
+                            });
                         }
                     }
                 }
