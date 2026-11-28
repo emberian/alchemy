@@ -326,9 +326,9 @@ end MllVessel
 
 /-! ## 3. Theorem 2: Fontana's Figure 7 Rule (Rule B) and the Water-Lock Theorem -/
 
-/-- A cut-free MLL molecule represented by its ordered conclusion formulas and a
-    fixed-point-free involutive pairing on the flattened literal positions
-    `0 .. totalLeaves - 1`. -/
+/-- Raw representation of a cut-free MLL proof structure. The ordered conclusions
+    number literal occurrences from left to right. `WellFormed` checks the signed
+    involutive axiom matching and `checkDanosRegnier` tests switching correctness. -/
 structure ProofNetMol (α : Type) where
   conclusions : List (MllFormula α)
   partner : List Nat
@@ -387,7 +387,9 @@ def dualLit (x : α × Bool) := (x.1, !x.2)
 def mate (m : ProofNetMol α) (i : Nat) := m.partner.getD i 0
 def lit (m : ProofNetMol α) (i : Nat) := (literals m.conclusions)[i]?
 
-/-- A perfect matching of complementary signed leaves. -/
+/-- A cut-free MLL proof structure has a signed involutive axiom matching
+    without fixed points. Proof-net correctness additionally requires every
+    Danos–Regnier switching to be connected and acyclic. -/
 def WellFormed (m : ProofNetMol α) : Prop :=
   m.partner.length = width m.conclusions ∧
   ∀ i : Fin (width m.conclusions),
@@ -431,8 +433,8 @@ def fig7SpliceHead [DecidableEq α] (ψ : MllFormula α) (a b : ProofNetMol α) 
     Option (ProofNetMol α × ProofNetMol α) :=
   match a.conclusions, b.conclusions with
   | f :: g, h :: d =>
-    if f = ψ ∧ h = ψ.dual ∧ a.partner.length = ψ.leaves + width g ∧
-        b.partner.length = ψ.leaves + width d ∧ head_exits a ψ.leaves ∧ head_exits b ψ.leaves then
+    if f = ψ ∧ h = ψ.dual ∧ a.WellFormed ∧ b.WellFormed ∧
+        head_exits a ψ.leaves ∧ head_exits b ψ.leaves then
       some (primary ψ.leaves g d a b, etaIdentity ψ)
     else none
   | _, _ => none
@@ -490,6 +492,80 @@ theorem fig7_esterification_exact :
 
 end Fig7Example
 
+/-! ### Danos–Regnier switchings of the formula occurrence forest -/
+
+private abbrev DREdge := Nat × Nat
+
+private structure DRGraph where
+  next : Nat := 0
+  leavesRev : List Nat := []
+  fixed : List DREdge := []
+  choices : List (DREdge × DREdge) := []
+
+/-- Number each formula occurrence in preorder. A tensor contributes both
+    premise edges and a par contributes a binary choice of premise edges. -/
+private def DRGraph.addFormula (graph : DRGraph) (f : MllFormula α) : DRGraph :=
+  match f with
+  | .pos _ | .neg _ => {graph with next := graph.next+1, leavesRev := graph.next :: graph.leavesRev}
+  | .tensor l r | .par l r =>
+    let left := DRGraph.addFormula {graph with next := graph.next+1} l
+    let both := left.addFormula r
+    let e₁ := (graph.next, graph.next+1)
+    let e₂ := (graph.next, left.next)
+    match f with
+    | .tensor .. => {both with fixed := e₁ :: e₂ :: both.fixed}
+    | _ => {both with choices := (e₁,e₂) :: both.choices}
+
+/-- Start with one component per vertex. Each edge must merge two components,
+    and all vertices must end in the same component. -/
+private def switchingIsTree (components : List Nat) : List DREdge → Bool
+  | [] => match components with
+    | [] => false
+    | c :: cs => cs.all (· == c)
+  | (u,v) :: rest =>
+    let cu := components.getD u 0
+    let cv := components.getD v 0
+    cu != cv && switchingIsTree (components.map (fun c => if c == cv then cu else c)) rest
+
+private def allSwitchings (vertices : Nat) (edges : List DREdge) : List (DREdge × DREdge) → Bool
+  | [] => switchingIsTree (List.range vertices) edges
+  | (left,right) :: more =>
+    allSwitchings vertices (left :: edges) more && allSwitchings vertices (right :: edges) more
+
+/-- Test connectedness and acyclicity in all 2^parGates switchings. The
+    partner table must pair the leaves. Signed literal compatibility is checked
+    separately by `WellFormed`. -/
+def checkDanosRegnier (m : ProofNetMol α) : Bool :=
+  let graph := m.conclusions.foldl DRGraph.addFormula {}
+  let leaves := graph.leavesRev.reverse
+  let indices := List.range leaves.length
+  m.partner.length == leaves.length &&
+    indices.all (fun i =>
+      let j := m.mate i
+      j < leaves.length && j != i && m.mate j == i) &&
+    let wires := indices.filterMap fun i =>
+      let j := m.mate i
+      if i < j then some (leaves.getD i 0, leaves.getD j 0) else none
+    allSwitchings graph.next (wires ++ graph.fixed) graph.choices
+
+theorem fig7_danosRegnier :
+    checkDanosRegnier fig7_reactant1 = true ∧ checkDanosRegnier fig7_reactant2 = true ∧
+    checkDanosRegnier fig7_product1 = true ∧ checkDanosRegnier (etaIdentity fig7_beta) = true := by
+  decide
+
+/-- Kimi's two tensors and two crossing axiom links form one cycle. -/
+theorem cyclic_proof_structure :
+    let m : ProofNetMol Fig7Atom := ⟨[.tensor (.pos .A) (.pos .B), .tensor (.neg .A) (.neg .B)],
+      [2,3,0,1]⟩
+    m.WellFormed ∧ checkDanosRegnier m = false := by decide
+
+/-- Keeping the left par premise gives a tree. Keeping the right closes a
+    cycle through the tensor and disconnects the B axiom wire. -/
+theorem mixed_switching_proof_structure :
+    let m : ProofNetMol Fig7Atom := ⟨[.tensor (.pos .A) (.par (.pos .B) (.neg .A)), .neg .B],
+      [2,3,0,1]⟩
+    m.WellFormed ∧ checkDanosRegnier m = false := by decide
+
 /-! ### General Water-Lock Theorem for Fontana's Figure 7 Rule -/
 
 
@@ -512,9 +588,8 @@ theorem Site.fire [DecidableEq α] {f : MllFormula α} {g d : Forest α} {a b : 
     (s : Site f g a) (t : Site f.dual d b) :
     fig7SpliceHead f a b = some (primary f.leaves g d a b, etaIdentity f) := by
   have he := t.exits
-  have hl := t.size
-  rw [MllFormula.dual_leaves] at he hl
-  simp [fig7SpliceHead, s.head, t.head, s.size, hl, s.exits, he]
+  rw [MllFormula.dual_leaves] at he
+  simp [fig7SpliceHead, s.head, t.head, s.wf, t.wf, s.exits, he]
 
 theorem Site.headLit {f : MllFormula α} {g : Forest α} {a : ProofNetMol α}
     (s : Site f g a) {i : Nat} (hi : i < f.leaves) :
@@ -687,6 +762,29 @@ theorem eta_site (f : MllFormula α) : Site f [f.dual] (etaIdentity f) := by
     have e : i = f.leaves+j := by dsimp [j]; omega
     rw [e, eta_tail f hj, eta_head f hj, hl hj, dualLit_twice]
     exact ⟨by omega,rfl,rfl⟩
+
+/-- Recover the selected, external-facing heads from a successful machine call. -/
+theorem sites_of_splice [DecidableEq α] {f : MllFormula α} {a b p w : ProofNetMol α}
+    (run : fig7SpliceHead f a b = some (p,w)) :
+    ∃ g d, Site f g a ∧ Site f.dual d b := by
+  unfold fig7SpliceHead at run
+  split at run
+  · rename_i x g y d hx hy
+    split at run
+    · rename_i guard
+      obtain ⟨rfl,rfl,ha,hb,ex,ey⟩ := guard
+      exact ⟨g,d,⟨ha,hx,ex⟩,⟨hb,hy,by simpa [MllFormula.dual_leaves] using ey⟩⟩
+    · contradiction
+  · contradiction
+
+/-- Success on arbitrary raw tables certifies both input and output matchings. -/
+theorem fig7SpliceHead_sound [DecidableEq α] {ψ : MllFormula α} {a b p w : ProofNetMol α}
+    (run : fig7SpliceHead ψ a b = some (p,w)) :
+    a.WellFormed ∧ b.WellFormed ∧ p.WellFormed ∧ w.WellFormed ∧ w = etaIdentity ψ := by
+  obtain ⟨g,d,s,t⟩ := sites_of_splice run
+  rw [s.fire t] at run
+  cases run
+  exact ⟨s.wf,t.wf,primary_wellFormed s t,(eta_site ψ).wf,rfl⟩
 
 /-- Rotate the two consecutive blocks x,y. Coordinates in the old first block
     move after the second. Exchanging x and y gives the inverse renumbering. -/
@@ -1144,16 +1242,32 @@ def reattach (f : MllFormula α) (g : Forest α) (ends : List Nat) (internal : N
       let k := ends.idxOf i
       if k < n then k else n + internal i⟩
 
-/-- Split after the supplied left forest, following the primary's wires to
-    obtain the right tips. The final check rejects incomplete cuts, wrong
-    water species, and incompatible assignments of repeated literals. -/
+/-- Local indices of the opposite ends of the selected wires in the right forest. -/
+private def farTips (p : ProofNetMol α) (g : Forest α) (ends : List Nat) :=
+  ends.map fun i => p.mate i - width g
+
+/-- The ordered tips cover exactly the crossing edges. Their signs and order
+    specify how to attach the leaves of the chosen water species. -/
+private def GeometricCut (f : MllFormula α) (g d : Forest α) (ends : List Nat)
+    (p w : ProofNetMol α) : Prop :=
+  p.WellFormed ∧ p.conclusions = g ++ d ∧ w = etaIdentity f ∧
+  ends.length = f.leaves ∧ ends.Nodup ∧
+  (∀ k : Fin ends.length, ends[k.val] < width g ∧ width g ≤ p.mate ends[k.val] ∧
+    (literals g)[ends[k.val]]? = f.leafList[k.val]?.map dualLit) ∧
+  (∀ i : Fin (width g), width g ≤ p.mate i → i.val ∈ ends)
+
+private instance [DecidableEq α] (f : MllFormula α) (g d : Forest α) (ends : List Nat)
+    (p w : ProofNetMol α) : Decidable (GeometricCut f g d ends p w) := by
+  unfold GeometricCut
+  infer_instance
+
+/-- Split the primary at an ordered geometric cut and attach the two water heads. -/
 def fig7Hydrolyze [DecidableEq α] (f : MllFormula α) (g d : Forest α)
     (ends : List Nat) (p w : ProofNetMol α) : Option (ProofNetMol α × ProofNetMol α) :=
-  let far := ends.map fun i => p.mate i - width g
-  let a := reattach f g ends p.mate
-  let b := reattach f.dual d far fun i => p.mate (width g+i) - width g
-  if ends.length = f.leaves ∧ a.WellFormed ∧ b.WellFormed ∧
-      fig7SpliceHead f a b = some (p,w) then some (a,b) else none
+  if GeometricCut f g d ends p w then
+    some (reattach f g ends p.mate,
+      reattach f.dual d (farTips p g ends) fun i => p.mate (width g+i) - width g)
+  else none
 
 private theorem tip_read {f : MllFormula α} {g : Forest α} {a : ProofNetMol α}
     (s : Site f g a) {k : Nat} (hk : k < f.leaves) :
@@ -1210,30 +1324,282 @@ private theorem reattach_inverse {f : MllFormula α} {g : Forest α} {a : ProofN
       rw [hkeep i hi htail]
       omega
 
+section Reattachment
+variable {f : MllFormula α} {g : Forest α} {ends : List Nat} {internal : Nat → Nat}
+
+private theorem reattach_head {k : Nat} (hk : k < f.leaves) :
+    (reattach f g ends internal).mate k = f.leaves + ends.getD k 0 := by
+  change (tabulate _ _).getD _ 0 = _
+  rw [tabulate_read _ _ (by omega : k < f.leaves + width g)]
+  simp [hk]
+
+private theorem reattach_tip (len : ends.length = f.leaves) (nd : ends.Nodup)
+    {k : Nat} (hk : k < ends.length) (hi : ends[k] < width g) :
+    (reattach f g ends internal).mate (f.leaves + ends[k]) = k := by
+  change (tabulate _ _).getD _ 0 = _
+  rw [tabulate_read _ _ (Nat.add_lt_add_left hi _)]
+  simp [Nat.not_lt.mpr (Nat.le_add_right _ _), nd.idxOf_getElem k hk, show k < f.leaves by omega]
+
+private theorem reattach_internal (len : ends.length = f.leaves)
+    {i : Nat} (hi : i < width g) (hm : i ∉ ends) :
+    (reattach f g ends internal).mate (f.leaves + i) = f.leaves + internal i := by
+  change (tabulate _ _).getD _ 0 = _
+  rw [tabulate_read _ _ (Nat.add_lt_add_left hi _)]
+  simp [Nat.not_lt.mpr (Nat.le_add_right _ _), List.idxOf_eq_length hm, len]
+
+private theorem tips_reattach (len : ends.length = f.leaves) :
+    tips f.leaves (reattach f g ends internal) = ends := by
+  apply List.ext_getElem (by simp [tips,len])
+  intro k hk hk'
+  have hkf : k < f.leaves := by omega
+  simp [tips,tabulate,reattach_head hkf, List.getD_eq_getElem?_getD, hk']
+
+/-- An uncut edge stays in this half with its involution and both literals
+    intact. A cut edge becomes a pair consisting of its tip and a new head leaf. -/
+private theorem reattach_site (len : ends.length = f.leaves) (nd : ends.Nodup)
+    (tip : ∀ k : Fin ends.length, ends[k.val] < width g ∧
+      (literals g)[ends[k.val]]? = f.leafList[k.val]?.map dualLit)
+    (keep : ∀ i, i < width g → i ∉ ends → internal i < width g ∧ internal i ∉ ends ∧
+      internal (internal i) = i ∧ (literals g)[internal i]? = (literals g)[i]?.map dualLit) :
+    Site f g (reattach f g ends internal) := by
+  let a := reattach f g ends internal
+  have headLit {k : Nat} (hk : k < f.leaves) : a.lit k = f.leafList[k]? := by
+    simp [a,reattach,lit,literals,List.getElem?_append_left,MllFormula.leafList_length,hk]
+  have tailLit (i : Nat) : a.lit (f.leaves+i) = (literals g)[i]? := by
+    simp [a,reattach,lit,literals,List.getElem?_append_right,MllFormula.leafList_length]
+  have pair {k : Nat} (hk : k < ends.length) :
+      a.mate k = f.leaves + ends[k] ∧ a.mate (f.leaves + ends[k]) = k ∧
+      a.lit (f.leaves + ends[k]) = (a.lit k).map dualLit := by
+    have h := tip ⟨k,hk⟩
+    have hkf : k < f.leaves := by omega
+    refine ⟨?_,reattach_tip len nd hk h.1,?_⟩
+    · simp [a, reattach_head hkf, List.getD_eq_getElem?_getD, hk]
+    · rw [tailLit,headLit hkf]; exact h.2
+  refine ⟨wf_of_edges (by simp [reattach]) ?_, rfl, ?_⟩
+  · intro u hu
+    change u < f.leaves + width g at hu
+    change a.mate u < f.leaves + width g ∧ a.mate (a.mate u) = u ∧
+      a.lit (a.mate u) = (a.lit u).map dualLit
+    by_cases hh : u < f.leaves
+    · have hk : u < ends.length := by omega
+      obtain ⟨h,inv,pol⟩ := pair hk
+      rw [h]
+      exact ⟨Nat.add_lt_add_left (tip ⟨u,hk⟩).1 _,inv,pol⟩
+    · let i := u-f.leaves
+      have eu : u = f.leaves + i := by dsimp [i]; omega
+      have hi : i < width g := by omega
+      rw [eu]
+      by_cases hm : i ∈ ends
+      · obtain ⟨k,hk,eq⟩ := List.getElem_of_mem hm
+        rw [← eq]
+        obtain ⟨h,inv,pol⟩ := pair hk
+        rw [inv,pol,dualLit_twice]
+        exact ⟨by omega,h,rfl⟩
+      · obtain ⟨hb,hn,inv,pol⟩ := keep i hi hm
+        rw [reattach_internal len hi hm,reattach_internal len hb hn, inv,tailLit,tailLit]
+        exact ⟨by omega,rfl,pol⟩
+  · intro k
+    rw [reattach_head k.isLt]
+    omega
+
+end Reattachment
+
+private theorem splice_of_geometricCut [DecidableEq α] {f : MllFormula α} {g d : Forest α}
+    {ends : List Nat} {p w : ProofNetMol α} (cut : GeometricCut f g d ends p w) :
+    let a := reattach f g ends p.mate
+    let b := reattach f.dual d (farTips p g ends) fun i => p.mate (width g+i) - width g
+    fig7SpliceHead f a b = some (p,w) := by
+  obtain ⟨wf,hc,rfl,len,nd,tip,cover⟩ := cut
+  let far := farTips p g ends
+  let a := reattach f g ends p.mate
+  let b := reattach f.dual d far fun i => p.mate (width g+i) - width g
+  have farLen : far.length = ends.length := by simp [far,farTips]
+  have dualLen : far.length = f.dual.leaves := by rw [farLen,len,MllFormula.dual_leaves]
+  have edge {i : Nat} (hi : i < width g + width d) :
+      p.mate i < width g + width d ∧ p.mate (p.mate i) = i ∧
+      p.lit (p.mate i) = (p.lit i).map dualLit := by
+    have h := wf.2 ⟨i,by simpa [hc] using hi⟩
+    exact ⟨by simpa [hc] using h.1,h.2.1,h.2.2.2⟩
+  have app : literals (g++d) = literals g ++ literals d := List.flatMap_append ..
+  have leftLit {i : Nat} (hi : i < width g) : p.lit i = (literals g)[i]? := by
+    simp [lit,hc,app,List.getElem?_append_left,hi]
+  have rightLit (i : Nat) : p.lit (width g+i) = (literals d)[i]? := by
+    simp [lit,hc,app,List.getElem?_append_right]
+  have crossing (k : Nat) (hk : k < ends.length) :
+      p.mate ends[k] = width g + far[k]'(by omega) ∧
+      p.mate (width g + far[k]'(by omega)) = ends[k] ∧ far[k]'(by omega) < width d := by
+    obtain ⟨bound,exitG,_⟩ := tip ⟨k,hk⟩
+    change ends[k] < width g at bound
+    have e := edge (i := ends[k]) (by omega)
+    have eq : p.mate ends[k] = width g + far[k]'(by omega) := by
+      simp only [far,farTips,List.getElem_map]
+      change width g ≤ p.mate ends[k] at exitG
+      omega
+    exact ⟨eq,eq ▸ e.2.1,by omega⟩
+  -- Involution recovers the left tip from the right, so the opposite ends are distinct.
+  have farND : far.Nodup := by
+    apply List.pairwise_iff_getElem.mpr
+    intro i j hi hj lt eq
+    have ci := (crossing i (by omega)).2.1
+    have cj := (crossing j (by omega)).2.1
+    rw [eq] at ci
+    exact (List.pairwise_iff_getElem.mp nd i j (by omega) (by omega) lt) (ci.symm.trans cj)
+  have leftKeep {i : Nat} (hi : i < width g) (hn : i ∉ ends) : p.mate i < width g :=
+    Nat.lt_of_not_ge fun h => hn (cover ⟨i,hi⟩ h)
+  have rightKeep {i : Nat} (hi : i < width d) (hn : i ∉ far) : width g ≤ p.mate (width g+i) := by
+    apply Nat.le_of_not_gt
+    intro hl
+    have inv := (edge (i := width g+i) (by omega)).2.1
+    have hm := cover ⟨_,hl⟩ (by simpa only [Fin.val_mk,inv] using Nat.le_add_right (width g) i)
+    obtain ⟨k,hk,eq⟩ := List.getElem_of_mem hm
+    have c := (crossing k hk).1
+    rw [eq,inv] at c
+    have eqi : i = far[k] := Nat.add_left_cancel c
+    exact hn (eqi ▸ List.getElem_mem (l := far) (n := k) (by omega))
+  have s : Site f g a := by
+    apply reattach_site len nd (fun k => ⟨(tip k).1,(tip k).2.2⟩)
+    intro i hi hn
+    have hj := leftKeep hi hn
+    have e := edge (i := i) (by omega)
+    refine ⟨hj,?_,e.2.1,?_⟩
+    · intro hm
+      obtain ⟨k,hk,eq⟩ := List.getElem_of_mem hm
+      have h := (tip ⟨k,hk⟩).2.1
+      change width g ≤ p.mate ends[k] at h
+      rw [eq,e.2.1] at h
+      omega
+    · simpa only [leftLit hj,leftLit hi] using e.2.2
+  have t : Site f.dual d b := by
+    apply reattach_site dualLen farND
+    · intro ⟨k,hk⟩
+      have hk' : k < ends.length := by omega
+      obtain ⟨eq,_,bound⟩ := crossing k hk'
+      obtain ⟨hb,_,pol⟩ := tip ⟨k,hk'⟩
+      change ends[k] < width g at hb
+      have h := (edge (i := ends[k]) (by omega)).2.2
+      rw [eq,rightLit,leftLit hb,pol,dualLit_twice] at h
+      refine ⟨bound,?_⟩
+      rw [MllFormula.leafList_dual,List.getElem?_map]
+      change (literals d)[far[k]]? = (f.leafList[k]?.map dualLit).map dualLit
+      rwa [dualLit_twice]
+    · intro i hi hn
+      have hj := rightKeep hi hn
+      have e := edge (i := width g+i) (by omega)
+      let j := p.mate (width g+i) - width g
+      have eq : p.mate (width g+i) = width g+j := by dsimp [j]; omega
+      rw [eq] at e
+      refine ⟨by omega,?_,?_,?_⟩
+      · intro hm
+        obtain ⟨k,hk,hkEq⟩ := List.getElem_of_mem hm
+        have c := (crossing k (by omega)).2.1
+        change far[k] = j at hkEq
+        rw [hkEq,e.2.1] at c
+        have h := (tip ⟨k,by omega⟩).1
+        change ends[k] < width g at h
+        rw [← c] at h
+        exact (Nat.not_lt.mpr (Nat.le_add_right _ _)) h
+      · change p.mate (width g+j) - width g = i
+        rw [e.2.1, Nat.add_sub_cancel_left]
+      · simpa only [rightLit] using e.2.2
+  -- Splicing rejoins each listed pair. On both complements it copies the old local edge.
+  have back : primary f.leaves g d a b = p := by
+    apply table_ext hc.symm (by simp [primary,wf.1,hc])
+    intro u hu
+    simp [primary] at hu
+    have paired (k : Nat) (hk : k < ends.length) :
+        (primary f.leaves g d a b).mate ends[k] = p.mate ends[k] ∧
+        (primary f.leaves g d a b).mate (width g + far[k]'(by omega)) =
+          p.mate (width g + far[k]'(by omega)) := by
+      obtain ⟨eq,inv,bound⟩ := crossing k hk
+      have left := (tip ⟨k,hk⟩).1
+      have hkf : k < f.leaves := by omega
+      have hkdual : k < f.dual.leaves := by simpa only [MllFormula.dual_leaves] using hkf
+      have bt := reattach_tip (internal := fun i => p.mate (width g+i) - width g)
+        dualLen farND (by omega : k < far.length) bound
+      rw [MllFormula.dual_leaves] at bt
+      have bh := reattach_head (g := d) (ends := far)
+        (internal := fun i => p.mate (width g+i) - width g) hkdual
+      rw [MllFormula.dual_leaves] at bh
+      simp only [primary_left left,primary_right bound,a,b,reattach_tip len nd hk left,bt,
+        hkf,↓reduceIte,bh,reattach_head hkf,Nat.add_sub_cancel_left,eq,inv,
+        List.getD_eq_getElem?_getD,List.getElem?_eq_getElem hk,
+        List.getElem?_eq_getElem (show k < far.length by omega),Option.getD_some,and_self]
+    by_cases hl : u < width g
+    · by_cases hm : u ∈ ends
+      · obtain ⟨k,hk,rfl⟩ := List.getElem_of_mem hm
+        exact (paired k hk).1
+      · rw [primary_left hl,reattach_internal len hl hm]
+        simp [Nat.not_lt.mpr (Nat.le_add_right _ _)]
+    · let i := u - width g
+      have eu : u = width g+i := by dsimp [i]; omega
+      have hi : i < width d := by omega
+      rw [eu]
+      by_cases hm : i ∈ far
+      · obtain ⟨k,hk,eq⟩ := List.getElem_of_mem hm
+        rw [← eq]
+        exact (paired k (by omega)).2
+      · have h := reattach_internal (internal := fun i => p.mate (width g+i) - width g) dualLen hi hm
+        rw [MllFormula.dual_leaves] at h
+        rw [primary_right hi,h]
+        simp [Nat.not_lt.mpr (Nat.le_add_right _ _)]
+        have := rightKeep hi hm
+        omega
+  simpa only [back] using s.fire t
+
 theorem fig7_hydrolysis_roundtrip [DecidableEq α] {f : MllFormula α} {g d : Forest α}
     {a b : ProofNetMol α} (s : Site f g a) (t : Site f.dual d b) :
     fig7Hydrolyze f g d (tips f.leaves a) (primary f.leaves g d a b) (etaIdentity f) =
       some (a,b) := by
   let n := f.leaves
   let p := primary n g d a b
-  have eb := t.exits
-  rw [MllFormula.dual_leaves] at eb
-  have far : ((tips n a).map fun i => p.mate i - width g) = tips f.dual.leaves b := by
+  let ends := tips n a
+  have len : ends.length = n := by simp [ends,tips]
+  have read (k : Nat) (hk : k < ends.length) : n + ends[k] = a.mate k := by
+    have h := tip_read s (k := k) (by omega)
+    simpa [n,ends,List.getD_eq_getElem?_getD,show k < (tips n a).length from hk] using h
+  have cross (k : Nat) (hk : k < ends.length) :
+      ends[k] < width g ∧ p.mate ends[k] = width g + (b.mate k - n) ∧
+      (literals g)[ends[k]]? = f.leafList[k]?.map dualLit := by
+    have hkf : k < n := by omega
+    have e := s.edge (i := k) (by omega)
+    have eq := read k hk
+    have bound : ends[k] < width g := by have h : a.mate k < n + width g := e.1; omega
+    refine ⟨bound,?_,?_⟩
+    · rw [primary_left bound,eq,e.2.1,ite_eq_left hkf]
+    · rw [← s.tailLit,show f.leaves + ends[k] = a.mate k from eq,e.2.2.2,s.headLit hkf]
+  have cut : GeometricCut f g d ends p (etaIdentity f) := by
+    refine ⟨primary_wellFormed s t,rfl,rfl,len,?_,?_,?_⟩
+    · apply List.pairwise_iff_getElem.mpr
+      intro i j hi hj lt eq
+      have ei := read i hi
+      have ej := read j hj
+      have invI := (s.edge (i := i) (by omega)).2.1
+      have invJ := (s.edge (i := j) (by omega)).2.1
+      rw [eq,ej] at ei
+      rw [ei,invI] at invJ
+      omega
+    · intro ⟨k,hk⟩
+      obtain ⟨bound,eq,pol⟩ := cross k hk
+      exact ⟨bound,eq ▸ Nat.le_add_right _ _,pol⟩
+    · intro ⟨i,hi⟩ exitG
+      change width g ≤ p.mate i at exitG
+      rw [primary_left hi] at exitG
+      split at exitG
+      · rename_i hk
+        have e := (s.edge (i := n+i) (by omega)).2.1
+        apply List.mem_map.mpr
+        exact ⟨_,List.mem_range.mpr hk,by simp [e]⟩
+      · have h := (s.edge (i := n+i) (by omega)).1
+        change a.mate (n+i) < n + width g at h
+        omega
+  have far : farTips p g ends = tips f.dual.leaves b := by
     rw [MllFormula.dual_leaves]
-    apply List.ext_getElem (by simp [tips,n])
+    apply List.ext_getElem (by simp [farTips,tips,len,n])
     intro k hk _
-    simp [tips] at hk
-    change k < n at hk
-    have ea := s.exits ⟨k,hk⟩
-    have ba := (s.edge (i := k) (by omega)).1
-    have inv := (s.edge (i := k) (by omega)).2.1
-    change n ≤ a.mate k at ea
-    have eq : n+(a.mate k-n) = a.mate k := by omega
-    have hg : a.mate k-n < width g := by change a.mate k < n+width g at ba; omega
-    simp only [tips, tabulate, List.getElem_map,List.getElem_range]
-    rw [primary_left hg,eq,inv,ite_eq_left hk]
-    omega
-  have ha : reattach f g (tips n a) p.mate = a := by
+    have hk' : k < ends.length := by simpa [farTips] using hk
+    simp only [farTips,List.getElem_map,(cross k hk').2.1,Nat.add_sub_cancel_left,
+      tips,tabulate,List.getElem_range,n]
+  have ha : reattach f g ends p.mate = a := by
     apply reattach_inverse s
     intro i hi h
     rw [primary_left hi,ite_eq_right (Nat.not_lt.mpr h)]
@@ -1243,59 +1609,121 @@ theorem fig7_hydrolysis_roundtrip [DecidableEq α] {f : MllFormula α} {g d : Fo
     rw [MllFormula.dual_leaves] at h ⊢
     rw [primary_right hi,ite_eq_right (Nat.not_lt.mpr h)]
     dsimp [n]; omega
-  unfold fig7Hydrolyze
-  change (if _ then _ else _) = _
-  change (if (tips n a).length = n ∧ _ ∧ _ ∧ _ then _ else _) = _
-  rw [show ((tips n a).map fun i => (primary f.leaves g d a b).mate i - width g) = _ from far]
-  rw [ha,hb]
-  simp [tips,s.wf,t.wf,s.fire t,n]
+  change fig7Hydrolyze f g d ends p _ = _
+  rw [fig7Hydrolyze,ite_eq_left cut,far,ha,hb]
+
+/-- For fixed products and water species, the reactants recover the split and
+    the ordered tips. Conversely, those cut data reconstruct the reactants. -/
+theorem fig7Hydrolyze_iff_splice [DecidableEq α]
+    {f : MllFormula α} {g d : Forest α} {ends : List Nat} {p w a b : ProofNetMol α} :
+    fig7Hydrolyze f g d ends p w = some (a,b) ↔
+    fig7SpliceHead f a b = some (p,w) ∧
+      a.conclusions = f :: g ∧ b.conclusions = f.dual :: d ∧ ends = tips f.leaves a := by
+  constructor
+  · intro run
+    unfold fig7Hydrolyze at run
+    split at run
+    · rename_i cut
+      cases run
+      exact ⟨splice_of_geometricCut cut,rfl,rfl,(tips_reattach cut.2.2.2.1).symm⟩
+    · contradiction
+  · rintro ⟨run,ha,hb,rfl⟩
+    obtain ⟨g',d',s,t⟩ := sites_of_splice run
+    cases (List.cons.inj (ha.symm.trans s.head)).2
+    cases (List.cons.inj (hb.symm.trans t.head)).2
+    rw [s.fire t] at run
+    cases run
+    exact fig7_hydrolysis_roundtrip s t
 
 theorem hydrolysis_sound [DecidableEq α] {f : MllFormula α} {g d : Forest α} {ends : List Nat}
     {p w a b : ProofNetMol α} (h : fig7Hydrolyze f g d ends p w = some (a,b)) :
     a.WellFormed ∧ b.WellFormed ∧ fig7SpliceHead f a b = some (p,w) := by
-  simp only [fig7Hydrolyze] at h
-  split at h
-  · rename_i hc
-    cases h
-    exact hc.2
-  · contradiction
+  have run := (fig7Hydrolyze_iff_splice.mp h).1
+  have wf := fig7SpliceHead_sound run
+  exact ⟨wf.1,wf.2.1,run⟩
+
+/-- A hydrolysis channel records a partition and its ordered cuts in the
+    product vessel. Its reaction witness is a successful reverse execution. -/
+structure HydroEvent [DecidableEq α] (v u : List (ProofNetMol α)) where
+  f : MllFormula α
+  g : Forest α
+  d : Forest α
+  ends : List Nat
+  p : ProofNetMol α
+  w : ProofNetMol α
+  a : ProofNetMol α
+  b : ProofNetMol α
+  rest : List (ProofNetMol α)
+  input : VesselEquiv v (p :: w :: rest)
+  output : VesselEquiv (a :: b :: rest) u
+  fire : fig7Hydrolyze f g d ends p w = some (a,b)
+
+section ChannelBijection
+variable [DecidableEq α] {u v : List (ProofNetMol α)}
+
+def Fig7Event.toHydro (e : Fig7Event u v) : HydroEvent v u where
+  f := e.f
+  g := e.g
+  d := e.d
+  ends := tips e.f.leaves e.a
+  p := e.p
+  w := e.w
+  a := e.a
+  b := e.b
+  rest := e.rest
+  input := e.output.symm
+  output := e.input.symm
+  fire := fig7Hydrolyze_iff_splice.mpr ⟨e.fire,e.left.head,e.right.head,rfl⟩
+
+private theorem HydroEvent.sites (h : HydroEvent v u) : Site h.f h.g h.a ∧ Site h.f.dual h.d h.b := by
+  obtain ⟨run,ha,hb,_⟩ := fig7Hydrolyze_iff_splice.mp h.fire
+  obtain ⟨g,d,s,t⟩ := sites_of_splice run
+  rw [(List.cons.inj (ha.symm.trans s.head)).2,(List.cons.inj (hb.symm.trans t.head)).2]
+  exact ⟨s,t⟩
+
+def HydroEvent.toFig7 (h : HydroEvent v u) : Fig7Event u v where
+  f := h.f
+  g := h.g
+  d := h.d
+  a := h.a
+  b := h.b
+  p := h.p
+  w := h.w
+  rest := h.rest
+  left := h.sites.1
+  right := h.sites.2
+  input := h.output.symm
+  output := h.input.symm
+  fire := (fig7Hydrolyze_iff_splice.mp h.fire).1
+
+@[simp] theorem Fig7Event.toHydro_toFig7 (e : Fig7Event u v) : e.toHydro.toFig7 = e := rfl
+
+@[simp] theorem HydroEvent.toFig7_toHydro (h : HydroEvent v u) : h.toFig7.toHydro = h := by
+  obtain ⟨_,_,_,ends,_,_,_,_,_,_,_,run⟩ := h
+  obtain ⟨_,_,_,rfl⟩ := fig7Hydrolyze_iff_splice.mp run
+  rfl
+
+end ChannelBijection
 
 /-- Independently executable reverse channel for the very same selected collision. -/
 theorem Fig7Event.reverse [DecidableEq α] {u v : List (ProofNetMol α)}
     (e : Fig7Event u v) :
     fig7Hydrolyze e.f e.g e.d (tips e.f.leaves e.a) e.p e.w = some (e.a,e.b) ∧
-    VesselEquiv v (e.p::e.w::e.rest) ∧ VesselEquiv (e.a::e.b::e.rest) u := by
-  have h := e.fire
-  rw [e.left.fire e.right] at h
-  obtain ⟨hp,hw⟩ := Prod.mk.inj (Option.some.inj h)
-  exact ⟨hp ▸ hw ▸ fig7_hydrolysis_roundtrip e.left e.right,e.output.symm,e.input.symm⟩
-
-/-- Recover the selected, external-facing heads from a successful machine call. -/
-theorem sites_of_splice [DecidableEq α] {f : MllFormula α} {a b p w : ProofNetMol α}
-    (ha : a.WellFormed) (hb : b.WellFormed) (run : fig7SpliceHead f a b = some (p,w)) :
-    ∃ g d, Site f g a ∧ Site f.dual d b := by
-  unfold fig7SpliceHead at run
-  split at run
-  · rename_i x g y d hx hy
-    split at run
-    · rename_i guard
-      obtain ⟨rfl,rfl,_,_,ex,ey⟩ := guard
-      exact ⟨g,d,⟨ha,hx,ex⟩,⟨hb,hy,by simpa [MllFormula.dual_leaves] using ey⟩⟩
-    · contradiction
-  · contradiction
+    VesselEquiv v (e.p::e.w::e.rest) ∧ VesselEquiv (e.a::e.b::e.rest) u :=
+  ⟨e.toHydro.fire,e.output.symm,e.input.symm⟩
 
 /-- Exact converse at the graph level. Quantifying over the split and the
     ordered crossing wires forgets precisely the site choice needed by hydrolysis. -/
 theorem ester_iff_hydrolysis [DecidableEq α] {f : MllFormula α} {a b p w : ProofNetMol α} :
-    (a.WellFormed ∧ b.WellFormed ∧ fig7SpliceHead f a b = some (p,w)) ↔
+    fig7SpliceHead f a b = some (p,w) ↔
     ∃ g d ends, fig7Hydrolyze f g d ends p w = some (a,b) := by
   constructor
-  · rintro ⟨ha,hb,run⟩
-    obtain ⟨g,d,s,t⟩ := sites_of_splice ha hb run
+  · intro run
+    obtain ⟨g,d,s,t⟩ := sites_of_splice run
     rw [s.fire t] at run
     obtain ⟨rfl,rfl⟩ := Prod.mk.inj (Option.some.inj run)
     exact ⟨_,_,_,fig7_hydrolysis_roundtrip s t⟩
-  · rintro ⟨_,_,_,run⟩; exact hydrolysis_sound run
+  · rintro ⟨_,_,_,run⟩; exact (fig7Hydrolyze_iff_splice.mp run).1
 
 /-! ## Integer equilibrium weights on selected reversible reaction channels -/
 
@@ -1324,15 +1752,14 @@ inductive ReversibleFig7 [DecidableEq α] (p q : Nat) :
     List (ProofNetMol α) → List (ProofNetMol α) → Nat → Nat → Prop where
   | ester {u v} (_e : Fig7Event u v) :
     ReversibleFig7 p q u v (p^(countEta v-countEta u)) (q^(countEta v-countEta u))
-  | hydro {u v} (e : Fig7Event u v)
-      (run : fig7Hydrolyze e.f e.g e.d (tips e.f.leaves e.a) e.p e.w = some (e.a,e.b)) :
+  | hydro {u v} (_h : HydroEvent v u) :
     ReversibleFig7 p q v u (q^(countEta v-countEta u)) (p^(countEta v-countEta u))
 
 theorem ReversibleFig7.reverse [DecidableEq α] {p q r s : Nat} {u v : List (ProofNetMol α)}
     (h : ReversibleFig7 p q u v r s) : ReversibleFig7 p q v u s r := by
   cases h with
-  | ester e => exact .hydro e e.reverse.1
-  | hydro e _ => exact .ester e
+  | ester e => exact .hydro e.toHydro
+  | hydro h => exact .ester h.toFig7
 
 theorem ReversibleFig7.balance [DecidableEq α] {p q r s : Nat} {u v : List (ProofNetMol α)}
     (h : ReversibleFig7 p q u v r s) : gibbsWeight p q u * r = gibbsWeight p q v * s := by
@@ -1340,9 +1767,55 @@ theorem ReversibleFig7.balance [DecidableEq α] {p q r s : Nat} {u v : List (Pro
   | ester e =>
     have := e.nondecreasing
     exact balance_of_gain p q e.length_eq (by omega)
-  | hydro e _ =>
-    have := e.nondecreasing
-    exact (balance_of_gain p q e.length_eq (by omega)).symm
+  | hydro h =>
+    have := h.toFig7.nondecreasing
+    exact (balance_of_gain p q h.toFig7.length_eq (by omega)).symm
+
+/-- Both orientations carry their own reaction data, so a finite list can
+    count parallel channels between the same pair of vessels with multiplicity. -/
+inductive Fig7Channel [DecidableEq α] (u v : List (ProofNetMol α)) where
+  | ester : Fig7Event u v → Fig7Channel u v
+  | hydro : HydroEvent u v → Fig7Channel u v
+
+section Aggregate
+variable [DecidableEq α] {u v : List (ProofNetMol α)}
+
+def Fig7Channel.reverse : Fig7Channel u v → Fig7Channel v u
+  | .ester e => .hydro e.toHydro
+  | .hydro h => .ester h.toFig7
+
+@[simp] theorem Fig7Channel.reverse_reverse (c : Fig7Channel u v) : c.reverse.reverse = c := by
+  cases c <;> simp [Fig7Channel.reverse]
+
+def Fig7Channel.rate (p q : Nat) : Fig7Channel u v → Nat
+  | .ester _ => p^(countEta v - countEta u)
+  | .hydro _ => q^(countEta u - countEta v)
+
+private theorem Fig7Channel.balance (p q : Nat) (c : Fig7Channel u v) :
+    gibbsWeight p q u * c.rate p q = gibbsWeight p q v * c.reverse.rate p q := by
+  cases c with
+  | ester e => exact (ReversibleFig7.ester e).balance
+  | hydro h => exact (ReversibleFig7.hydro h).balance
+
+def aggRate (p q : Nat) (channels : List (Fig7Channel u v)) : Nat :=
+  (channels.map (Fig7Channel.rate p q)).sum
+
+/-- Detailed balance for any finite paired lists, in any enumeration order.
+    Each occurrence of a channel contributes its rate to its ordered state pair. -/
+theorem aggregate_detailed_balance (p q : Nat) (uv : List (Fig7Channel u v))
+    (vu : List (Fig7Channel v u)) (paired : (uv.map Fig7Channel.reverse).Perm vu) :
+    gibbsWeight p q u * aggRate p q uv = gibbsWeight p q v * aggRate p q vu := by
+  have perm := (paired.map (Fig7Channel.rate p q)).sum_nat
+  change aggRate p q (uv.map Fig7Channel.reverse) = aggRate p q vu at perm
+  rw [← perm]
+  clear perm paired
+  induction uv with
+  | nil => simp [aggRate]
+  | cons c cs ih =>
+    simp only [List.map_cons,aggRate,List.sum_cons,Nat.mul_add] at ih ⊢
+    rw [c.balance,ih]
+
+end Aggregate
 
 theorem exact_pairwise_detailed_balance [DecidableEq α] {u v : List (ProofNetMol α)}
     (p q : Nat) (e : Fig7Event u v) (gain : countEta v = countEta u + 1) :
@@ -1391,6 +1864,56 @@ theorem two_water_example :
     fig7Hydrolyze f [f.dual] [f] [1,0] (etaIdentity f.dual) (etaIdentity f) = some (a,b) := by
   decide
 
+/-- Either orientation of the transposed two-leaf matching is a valid site
+    as soon as the alphabet contains one atom. -/
+private theorem transposed_sites (x : α) :
+    let f : MllFormula α := .tensor (.pos x) (.pos x)
+    let a : ProofNetMol α := ⟨[f,f.dual],[3,2,1,0]⟩
+    let b : ProofNetMol α := ⟨[f.dual,f],[3,2,1,0]⟩
+    Site f [f.dual] a ∧ Site f.dual [f] b := by
+  dsimp only
+  constructor <;> refine ⟨⟨rfl,?_⟩,rfl,?_⟩
+  case left.refine_1 | right.refine_1 =>
+    rintro ⟨_ | _ | _ | _ | i,hi⟩
+    all_goals first
+      | exact ⟨of_decide_eq_true rfl,rfl,of_decide_eq_true rfl,rfl⟩
+      | change i+4 < 4 at hi; omega
+  case left.refine_2 | right.refine_2 =>
+    rintro ⟨_ | _ | i,hi⟩
+    all_goals first
+      | exact of_decide_eq_true rfl
+      | change i+2 < 2 at hi; omega
+
+/-- The gain-two collision exists over any inhabited atom alphabet. Its
+    detailed-balance equation with constant rates would force p = q. -/
+theorem no_constant_rates_for_changed_events [DecidableEq α] (x : α)
+    {p q : Nat} (hp : 0 < p) (hq : 0 < q) (hne : p ≠ q) :
+    ¬ (∀ {u v : List (ProofNetMol α)}, Fig7Event u v → (¬ VesselEquiv u v) →
+      gibbsWeight p q u * p = gibbsWeight p q v * q) := by
+  let f : MllFormula α := .tensor (.pos x) (.pos x)
+  let a : ProofNetMol α := ⟨[f,f.dual],[3,2,1,0]⟩
+  let b : ProofNetMol α := ⟨[f.dual,f],[3,2,1,0]⟩
+  let u := [a,b]
+  let v := [etaIdentity f.dual,etaIdentity f]
+  obtain ⟨s,t⟩ := transposed_sites x
+  let e : Fig7Event u v := ⟨f,[f.dual],[f],a,b,_,_,[],s,t,.refl _,.refl _,s.fire t⟩
+  have nonwater {ψ : MllFormula α} {g : Forest α} {m : ProofNetMol α} (site : Site ψ g m)
+      (different : m.mate 0 ≠ (etaIdentity ψ).mate 0) : m.isEtaIdentity = false :=
+    Bool.eq_false_iff.mpr fun hw => different (congrArg (fun z => z.mate 0) (eta_at_head site hw))
+  have ha : a.isEtaIdentity = false := nonwater s (of_decide_eq_true rfl)
+  have hb : b.isEtaIdentity = false := nonwater t (of_decide_eq_true rfl)
+  have cu : countEta u = 0 := by simp [u,countEta,ha,hb]
+  have cv : countEta v = 2 := by simp [v,countEta,etaIdentity_isEta]
+  intro balance
+  have eq := balance e (fun equiv => by have := equiv.statistics.2; omega)
+  simp [gibbsWeight,cu,cv,show u.length = 2 from rfl,show v.length = 2 from rfl,Nat.pow_succ] at eq
+  apply hne
+  apply Nat.eq_of_mul_eq_mul_right (Nat.mul_pos hp hq)
+  calc
+    p * (p*q) = (p*p)*q := by ac_rfl
+    _ = (q*q)*p := eq.symm
+    _ = q*(p*q) := by ac_rfl
+
 /-- The published Figure 7 is a one-water channel in both executable directions. -/
 theorem fig7_hydrolysis_exact :
     let ends := [0,1,2]
@@ -1398,6 +1921,15 @@ theorem fig7_hydrolysis_exact :
       fig7_product1 (etaIdentity fig7_beta) = some (fig7_reactant1,fig7_reactant2) ∧
     countEta [fig7_reactant1,fig7_reactant2] = 0 ∧
     countEta [fig7_product1,etaIdentity fig7_beta] = 1 := by decide
+
+/-- One listed crossing has the right sign, but the second wire also crosses
+    this split and would have no endpoint in either reattached head. -/
+theorem hydrolysis_rejects_incomplete_cut :
+    let f : MllFormula Unit := .neg ()
+    let g := [f.dual,f.dual]
+    let d := [f,f]
+    let p : ProofNetMol Unit := ⟨g ++ d,[2,3,0,1]⟩
+    p.WellFormed ∧ fig7Hydrolyze f g d [0] p (etaIdentity f) = none := by decide
 
 end ProofNetMol
 
