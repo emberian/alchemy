@@ -566,6 +566,1342 @@ theorem mixed_switching_proof_structure :
       [2,3,0,1]⟩
     m.WellFormed ∧ checkDanosRegnier m = false := by decide
 
+/-! ### Universal Danos–Regnier correctness of canonical identity nets -/
+
+private def formulaSize {α : Type} (f : MllFormula α) := f.leaves + f.gates
+
+private def leavesFrom {α : Type} (start : Nat) : MllFormula α → List Nat
+  | .pos _ | .neg _ => [start]
+  | .tensor l r | .par l r =>
+    leavesFrom (start + 1) l ++ leavesFrom (start + 1 + formulaSize l) r
+
+private def fixedFrom {α : Type} (start : Nat) : MllFormula α → List DREdge
+  | .pos _ | .neg _ => []
+  | .tensor l r =>
+    (start, start + 1) :: (start, start + 1 + formulaSize l) ::
+      (fixedFrom (start + 1 + formulaSize l) r ++ fixedFrom (start + 1) l)
+  | .par l r =>
+    fixedFrom (start + 1 + formulaSize l) r ++ fixedFrom (start + 1) l
+
+private def choicesFrom {α : Type} (start : Nat) : MllFormula α →
+    List (DREdge × DREdge)
+  | .pos _ | .neg _ => []
+  | .tensor l r =>
+    choicesFrom (start + 1 + formulaSize l) r ++ choicesFrom (start + 1) l
+  | .par l r =>
+    ((start, start + 1), (start, start + 1 + formulaSize l)) ::
+      (choicesFrom (start + 1 + formulaSize l) r ++ choicesFrom (start + 1) l)
+
+private theorem formulaSize_dual {α : Type} (f : MllFormula α) :
+    formulaSize f.dual = formulaSize f := by
+  have h := f.tensor_add_par_eq_gates
+  have hd := f.dual.tensor_add_par_eq_gates
+  rw [MllFormula.dual_tensorCount, MllFormula.dual_parCount] at hd
+  simp only [formulaSize, MllFormula.dual_leaves]
+  omega
+
+private theorem DRGraph.addFormula_spec {α : Type} (graph : DRGraph) (f : MllFormula α) :
+    graph.addFormula f =
+      { next := graph.next + formulaSize f
+        leavesRev := (leavesFrom graph.next f).reverse ++ graph.leavesRev
+        fixed := fixedFrom graph.next f ++ graph.fixed
+        choices := choicesFrom graph.next f ++ graph.choices } := by
+  induction f generalizing graph with
+  | pos _ | neg _ => rfl
+  | tensor l r ihl ihr =>
+    simp only [DRGraph.addFormula]
+    rw [ihl, ihr]
+    simp only [formulaSize, MllFormula.leaves, MllFormula.gates, leavesFrom, fixedFrom,
+      choicesFrom, List.reverse_append, List.append_assoc]
+    congr 1 <;> first | omega |
+      (congr 2; exact (List.append_assoc ..).symm)
+  | par l r ihl ihr =>
+    simp only [DRGraph.addFormula]
+    rw [ihl, ihr]
+    simp only [formulaSize, MllFormula.leaves, MllFormula.gates, leavesFrom, fixedFrom,
+      choicesFrom, List.reverse_append, List.append_assoc]
+    congr 1 <;> first | omega |
+      (congr 1; exact (List.append_assoc ..).symm)
+
+private theorem leavesFrom_length {α : Type} (start : Nat) (f : MllFormula α) :
+    (leavesFrom start f).length = f.leaves := by
+  induction f generalizing start with
+  | pos _ | neg _ => rfl
+  | tensor l r ihl ihr | par l r ihl ihr =>
+    simp [leavesFrom, MllFormula.leaves, ihl, ihr]
+
+private theorem fixedFrom_length {α : Type} (start : Nat) (f : MllFormula α) :
+    (fixedFrom start f).length = 2 * f.tensorCount := by
+  induction f generalizing start with
+  | pos _ | neg _ => rfl
+  | tensor l r ihl ihr =>
+    simp [fixedFrom, MllFormula.tensorCount, ihl, ihr]
+    omega
+  | par l r ihl ihr =>
+    simp [fixedFrom, MllFormula.tensorCount, ihl, ihr]
+    omega
+
+private theorem choicesFrom_length {α : Type} (start : Nat) (f : MllFormula α) :
+    (choicesFrom start f).length = f.parCount := by
+  induction f generalizing start with
+  | pos _ | neg _ => rfl
+  | tensor l r ihl ihr | par l r ihl ihr =>
+    simp [choicesFrom, MllFormula.parCount, ihl, ihr]
+    omega
+
+private inductive DRReach (edges : List DREdge) : Nat → Nat → Prop where
+  | refl (u : Nat) : DRReach edges u u
+  | step {u v w : Nat} : (u, v) ∈ edges ∨ (v, u) ∈ edges →
+      DRReach edges v w → DRReach edges u w
+
+private theorem DRReach.single {edges : List DREdge} {u v : Nat}
+    (h : (u, v) ∈ edges ∨ (v, u) ∈ edges) : DRReach edges u v :=
+  .step h (.refl _)
+
+private theorem DRReach.trans {edges : List DREdge} {u v w : Nat}
+    (h : DRReach edges u v) (k : DRReach edges v w) : DRReach edges u w := by
+  induction h with
+  | refl => exact k
+  | step e _ ih => exact .step e (ih k)
+
+private theorem DRReach.symm {edges : List DREdge} {u v : Nat}
+    (h : DRReach edges u v) : DRReach edges v u := by
+  induction h with
+  | refl => exact .refl _
+  | @step u v w e _ ih =>
+    exact ih.trans (.single e.symm)
+
+private theorem DRReach.mono {edges edges' : List DREdge} {u v : Nat}
+    (h : DRReach edges u v) (sub : ∀ e ∈ edges, e ∈ edges') : DRReach edges' u v := by
+  induction h with
+  | refl => exact .refl _
+  | @step u v w e _ ih =>
+    apply DRReach.step _ ih
+    rcases e with h | h
+    · exact Or.inl (sub _ h)
+    · exact Or.inr (sub _ h)
+
+private def pairWires {α : Type} (f : MllFormula α) (a b : Nat) : List DREdge :=
+  (leavesFrom a f).zip (leavesFrom b f.dual)
+
+private def pairFixed {α : Type} (f : MllFormula α) (a b : Nat) : List DREdge :=
+  fixedFrom b f.dual ++ fixedFrom a f
+
+private def pairChoices {α : Type} (f : MllFormula α) (a b : Nat) :
+    List (DREdge × DREdge) :=
+  choicesFrom b f.dual ++ choicesFrom a f
+
+private def pairSupport {α : Type} (f : MllFormula α) (a b u : Nat) : Prop :=
+  (a ≤ u ∧ u < a + formulaSize f) ∨ (b ≤ u ∧ u < b + formulaSize f.dual)
+
+private inductive Selected : List (DREdge × DREdge) → List DREdge → Prop where
+  | nil : Selected [] []
+  | left {left right : DREdge} {choices rest} : Selected choices rest →
+      Selected ((left, right) :: choices) (left :: rest)
+  | right {left right : DREdge} {choices rest} : Selected choices rest →
+      Selected ((left, right) :: choices) (right :: rest)
+
+private theorem Selected.append_iff {xs ys : List (DREdge × DREdge)} {edges : List DREdge} :
+    Selected (xs ++ ys) edges ↔ ∃ ex ey, Selected xs ex ∧ Selected ys ey ∧ edges = ex ++ ey := by
+  induction xs generalizing edges with
+  | nil =>
+    simp only [List.nil_append]
+    constructor
+    · intro h; exact ⟨[], edges, .nil, h, rfl⟩
+    · rintro ⟨ex, ey, hx, hy, rfl⟩
+      cases hx
+      exact hy
+  | cons x xs ih =>
+    rcases x with ⟨left, right⟩
+    constructor
+    · intro h
+      cases h with
+      | left h =>
+        obtain ⟨ex, ey, hx, hy, rfl⟩ := ih.mp h
+        exact ⟨left :: ex, ey, .left hx, hy, rfl⟩
+      | right h =>
+        obtain ⟨ex, ey, hx, hy, rfl⟩ := ih.mp h
+        exact ⟨right :: ex, ey, .right hx, hy, rfl⟩
+    · rintro ⟨ex, ey, hx, hy, rfl⟩
+      cases hx with
+      | @left _ _ _ tail hx => exact .left (ih.mpr ⟨tail, ey, hx, hy, rfl⟩)
+      | @right _ _ _ tail hx => exact .right (ih.mpr ⟨tail, ey, hx, hy, rfl⟩)
+
+private theorem Selected.length {choices : List (DREdge × DREdge)} {edges : List DREdge}
+    (h : Selected choices edges) : edges.length = choices.length := by
+  induction h <;> simp_all
+
+private theorem formulaSize_tensor {α : Type} (l r : MllFormula α) :
+    formulaSize (.tensor l r) = 1 + formulaSize l + formulaSize r := by
+  simp only [formulaSize, MllFormula.leaves, MllFormula.gates]
+  omega
+
+private theorem formulaSize_par {α : Type} (l r : MllFormula α) :
+    formulaSize (.par l r) = 1 + formulaSize l + formulaSize r := by
+  simp only [formulaSize, MllFormula.leaves, MllFormula.gates]
+  omega
+
+private theorem formulaSize_pos {α : Type} (f : MllFormula α) : 0 < formulaSize f := by
+  have h := f.leaves_pos
+  simp only [formulaSize]
+  omega
+
+private theorem pairSupport_tensor {α : Type} (l r : MllFormula α) (a b u : Nat) :
+    pairSupport (.tensor l r) a b u ↔
+      u = a ∨ u = b ∨ pairSupport l (a + 1) (b + 1) u ∨
+        pairSupport r (a + 1 + formulaSize l) (b + 1 + formulaSize l.dual) u := by
+  simp only [pairSupport, MllFormula.dual, formulaSize_tensor, formulaSize_par]
+  have hl := formulaSize_pos l
+  have hr := formulaSize_pos r
+  have hdl := formulaSize_pos l.dual
+  have hdr := formulaSize_pos r.dual
+  constructor
+  · rintro (⟨ha, hu⟩ | ⟨hb, hu⟩)
+    · by_cases h : u = a
+      · exact Or.inl h
+      · by_cases hr : a + 1 + formulaSize l ≤ u
+        · exact Or.inr <| Or.inr <| Or.inr <| Or.inl ⟨by omega, by omega⟩
+        · exact Or.inr <| Or.inr <| Or.inl <| Or.inl ⟨by omega, by omega⟩
+    · by_cases h : u = b
+      · exact Or.inr <| Or.inl h
+      · by_cases hr : b + 1 + formulaSize l.dual ≤ u
+        · exact Or.inr <| Or.inr <| Or.inr <| Or.inr ⟨by omega, by omega⟩
+        · exact Or.inr <| Or.inr <| Or.inl <| Or.inr ⟨by omega, by omega⟩
+  · rintro (rfl | rfl | (hl | hr) | (hl | hr))
+    · exact Or.inl ⟨Nat.le_refl _, by omega⟩
+    · exact Or.inr ⟨Nat.le_refl _, by omega⟩
+    · exact Or.inl ⟨by omega, by omega⟩
+    · exact Or.inr ⟨by omega, by omega⟩
+    · exact Or.inl ⟨by omega, by omega⟩
+    · exact Or.inr ⟨by omega, by omega⟩
+
+private theorem pairSupport_par {α : Type} (l r : MllFormula α) (a b u : Nat) :
+    pairSupport (.par l r) a b u ↔
+      u = a ∨ u = b ∨ pairSupport l (a + 1) (b + 1) u ∨
+        pairSupport r (a + 1 + formulaSize l) (b + 1 + formulaSize l.dual) u := by
+  simp only [pairSupport, MllFormula.dual, formulaSize_tensor, formulaSize_par]
+  have hl := formulaSize_pos l
+  have hr := formulaSize_pos r
+  have hdl := formulaSize_pos l.dual
+  have hdr := formulaSize_pos r.dual
+  constructor
+  · rintro (⟨ha, hu⟩ | ⟨hb, hu⟩)
+    · by_cases h : u = a
+      · exact Or.inl h
+      · by_cases hr : a + 1 + formulaSize l ≤ u
+        · exact Or.inr <| Or.inr <| Or.inr <| Or.inl ⟨by omega, by omega⟩
+        · exact Or.inr <| Or.inr <| Or.inl <| Or.inl ⟨by omega, by omega⟩
+    · by_cases h : u = b
+      · exact Or.inr <| Or.inl h
+      · by_cases hr : b + 1 + formulaSize l.dual ≤ u
+        · exact Or.inr <| Or.inr <| Or.inr <| Or.inr ⟨by omega, by omega⟩
+        · exact Or.inr <| Or.inr <| Or.inl <| Or.inr ⟨by omega, by omega⟩
+  · rintro (rfl | rfl | (hl | hr) | (hl | hr))
+    · exact Or.inl ⟨Nat.le_refl _, by omega⟩
+    · exact Or.inr ⟨Nat.le_refl _, by omega⟩
+    · exact Or.inl ⟨by omega, by omega⟩
+    · exact Or.inr ⟨by omega, by omega⟩
+    · exact Or.inl ⟨by omega, by omega⟩
+    · exact Or.inr ⟨by omega, by omega⟩
+
+private def pairEdges {α : Type} (f : MllFormula α) (a b : Nat)
+    (selected : List DREdge) : List DREdge :=
+  selected ++ pairWires f a b ++ pairFixed f a b
+
+private theorem pairWires_tensor {α : Type} (l r : MllFormula α) (a b : Nat) :
+    pairWires (.tensor l r) a b =
+      pairWires l (a + 1) (b + 1) ++
+        pairWires r (a + 1 + formulaSize l) (b + 1 + formulaSize l.dual) := by
+  simp only [pairWires, leavesFrom, MllFormula.dual]
+  rw [List.zip_append]
+  simp only [leavesFrom_length, MllFormula.dual_leaves]
+
+private theorem pairWires_par {α : Type} (l r : MllFormula α) (a b : Nat) :
+    pairWires (.par l r) a b =
+      pairWires l (a + 1) (b + 1) ++
+        pairWires r (a + 1 + formulaSize l) (b + 1 + formulaSize l.dual) := by
+  simp only [pairWires, leavesFrom, MllFormula.dual]
+  rw [List.zip_append]
+  simp only [leavesFrom_length, MllFormula.dual_leaves]
+
+private theorem pairSupport_first {α : Type} (f : MllFormula α) (a b : Nat) :
+    pairSupport f a b a :=
+  Or.inl ⟨Nat.le_refl _, by have := formulaSize_pos f; omega⟩
+
+private theorem pairSupport_second {α : Type} (f : MllFormula α) (a b : Nat) :
+    pairSupport f a b b :=
+  Or.inr ⟨Nat.le_refl _, by have := formulaSize_pos f.dual; omega⟩
+
+private theorem pairConnected {α : Type} (f : MllFormula α) :
+    ∀ (a b : Nat) {selected : List DREdge}, Selected (pairChoices f a b) selected →
+      ∀ u, pairSupport f a b u → ∀ v, pairSupport f a b v →
+        DRReach (pairEdges f a b selected) u v := by
+  induction f with
+  | pos x | neg x =>
+    intro a b selected h u hu v hv
+    cases h
+    have hu' : u = a ∨ u = b := by
+      simp only [pairSupport, MllFormula.dual, formulaSize, MllFormula.leaves,
+        MllFormula.gates] at hu
+      omega
+    have hv' : v = a ∨ v = b := by
+      simp only [pairSupport, MllFormula.dual, formulaSize, MllFormula.leaves,
+        MllFormula.gates] at hv
+      omega
+    rcases hu' with rfl | rfl <;> rcases hv' with rfl | rfl
+    · exact .refl _
+    · exact .single (Or.inl (by simp [pairEdges, pairWires, leavesFrom, MllFormula.dual,
+        pairFixed, fixedFrom]))
+    · exact .single (Or.inr (by simp [pairEdges, pairWires, leavesFrom, MllFormula.dual,
+        pairFixed, fixedFrom]))
+    · exact .refl _
+  | tensor l r ihl ihr =>
+    intro a b selected h
+    simp only [pairChoices, MllFormula.dual, choicesFrom] at h
+    have body {rest : List DREdge}
+        (hrest : Selected
+          ((choicesFrom (b + 1 + formulaSize l.dual) r.dual ++ choicesFrom (b + 1) l.dual) ++
+            (choicesFrom (a + 1 + formulaSize l) r ++ choicesFrom (a + 1) l)) rest)
+        {rootEdge : DREdge}
+        (hroot : rootEdge = (b, b + 1) ∨ rootEdge = (b, b + 1 + formulaSize l.dual)) :
+        ∀ u, pairSupport (.tensor l r) a b u → ∀ v, pairSupport (.tensor l r) a b v →
+          DRReach (pairEdges (.tensor l r) a b (rootEdge :: rest)) u v := by
+      obtain ⟨eduals, ef, hduals, hf, rfl⟩ :=
+        (Selected.append_iff
+          (xs := choicesFrom (b + 1 + formulaSize l.dual) r.dual ++ choicesFrom (b + 1) l.dual)
+          (ys := choicesFrom (a + 1 + formulaSize l) r ++ choicesFrom (a + 1) l)).mp hrest
+      obtain ⟨edr, edl, hdr, hdl, rfl⟩ :=
+        (Selected.append_iff (xs := choicesFrom (b + 1 + formulaSize l.dual) r.dual)
+          (ys := choicesFrom (b + 1) l.dual)).mp hduals
+      obtain ⟨er, el, hr, hl, rfl⟩ :=
+        (Selected.append_iff (xs := choicesFrom (a + 1 + formulaSize l) r)
+          (ys := choicesFrom (a + 1) l)).mp hf
+      let selected := rootEdge :: ((edr ++ edl) ++ (er ++ el))
+      let edges := pairEdges (.tensor l r) a b selected
+      have leftSel : Selected (pairChoices l (a + 1) (b + 1)) (edl ++ el) :=
+        Selected.append_iff.mpr ⟨edl, el, hdl, hl, rfl⟩
+      have rightSel : Selected
+          (pairChoices r (a + 1 + formulaSize l) (b + 1 + formulaSize l.dual)) (edr ++ er) :=
+        Selected.append_iff.mpr ⟨edr, er, hdr, hr, rfl⟩
+      have leftPath {u v : Nat} (hu : pairSupport l (a + 1) (b + 1) u)
+          (hv : pairSupport l (a + 1) (b + 1) v) : DRReach edges u v := by
+        apply DRReach.mono (ihl (a + 1) (b + 1) leftSel u hu v hv)
+        intro e he
+        simp only [edges, selected, pairEdges, pairWires_tensor, pairFixed, MllFormula.dual,
+          fixedFrom, List.mem_append, List.mem_cons] at he ⊢
+        grind
+      have rightPath {u v : Nat}
+          (hu : pairSupport r (a + 1 + formulaSize l) (b + 1 + formulaSize l.dual) u)
+          (hv : pairSupport r (a + 1 + formulaSize l) (b + 1 + formulaSize l.dual) v) :
+          DRReach edges u v := by
+        apply DRReach.mono (ihr (a + 1 + formulaSize l) (b + 1 + formulaSize l.dual)
+          rightSel u hu v hv)
+        intro e he
+        simp only [edges, selected, pairEdges, pairWires_tensor, pairFixed, MllFormula.dual,
+          fixedFrom, List.mem_append, List.mem_cons] at he ⊢
+        grind
+      have rootLeft : DRReach edges (a + 1) a := .single (Or.inr (by
+        simp [edges, selected, pairEdges, pairFixed, MllFormula.dual, fixedFrom]))
+      have rootRight : DRReach edges (a + 1 + formulaSize l) a := .single (Or.inr (by
+        simp [edges, selected, pairEdges, pairFixed, MllFormula.dual, fixedFrom]))
+      have rootDual : DRReach edges b a := by
+        rcases hroot with rfl | rfl
+        · exact (DRReach.single (Or.inl (by simp [edges, selected, pairEdges]))).trans
+            ((leftPath (pairSupport_second _ _ _) (pairSupport_first _ _ _)).trans rootLeft)
+        · exact (DRReach.single (Or.inl (by simp [edges, selected, pairEdges]))).trans
+            ((rightPath (pairSupport_second _ _ _) (pairSupport_first _ _ _)).trans rootRight)
+      have toRoot {u : Nat} (hu : pairSupport (.tensor l r) a b u) : DRReach edges u a := by
+        rcases (pairSupport_tensor l r a b u).mp hu with rfl | rfl | hu | hu
+        · exact .refl _
+        · exact rootDual
+        · exact (leftPath hu (pairSupport_first _ _ _)).trans rootLeft
+        · exact (rightPath hu (pairSupport_first _ _ _)).trans rootRight
+      intro u hu v hv
+      exact (toRoot hu).trans (toRoot hv).symm
+    cases h with
+    | left h => exact body h (Or.inl rfl)
+    | right h => exact body h (Or.inr rfl)
+  | par l r ihl ihr =>
+    intro a b selected h
+    simp only [pairChoices, MllFormula.dual, choicesFrom] at h
+    have body {edr edl er el : List DREdge}
+        (hdr : Selected (choicesFrom (b + 1 + formulaSize l.dual) r.dual) edr)
+        (hdl : Selected (choicesFrom (b + 1) l.dual) edl)
+        (hr : Selected (choicesFrom (a + 1 + formulaSize l) r) er)
+        (hl : Selected (choicesFrom (a + 1) l) el)
+        {rootEdge : DREdge}
+        (hroot : rootEdge = (a, a + 1) ∨ rootEdge = (a, a + 1 + formulaSize l)) :
+        ∀ u, pairSupport (.par l r) a b u → ∀ v, pairSupport (.par l r) a b v →
+          DRReach (pairEdges (.par l r) a b ((edr ++ edl) ++ rootEdge :: (er ++ el))) u v := by
+      let selected := (edr ++ edl) ++ rootEdge :: (er ++ el)
+      let edges := pairEdges (.par l r) a b selected
+      have leftSel : Selected (pairChoices l (a + 1) (b + 1)) (edl ++ el) :=
+        Selected.append_iff.mpr ⟨edl, el, hdl, hl, rfl⟩
+      have rightSel : Selected
+          (pairChoices r (a + 1 + formulaSize l) (b + 1 + formulaSize l.dual)) (edr ++ er) :=
+        Selected.append_iff.mpr ⟨edr, er, hdr, hr, rfl⟩
+      have leftPath {u v : Nat} (hu : pairSupport l (a + 1) (b + 1) u)
+          (hv : pairSupport l (a + 1) (b + 1) v) : DRReach edges u v := by
+        apply DRReach.mono (ihl (a + 1) (b + 1) leftSel u hu v hv)
+        intro e he
+        simp only [edges, selected, pairEdges, pairWires_par, pairFixed, MllFormula.dual,
+          fixedFrom, List.mem_append, List.mem_cons] at he ⊢
+        grind
+      have rightPath {u v : Nat}
+          (hu : pairSupport r (a + 1 + formulaSize l) (b + 1 + formulaSize l.dual) u)
+          (hv : pairSupport r (a + 1 + formulaSize l) (b + 1 + formulaSize l.dual) v) :
+          DRReach edges u v := by
+        apply DRReach.mono (ihr (a + 1 + formulaSize l) (b + 1 + formulaSize l.dual)
+          rightSel u hu v hv)
+        intro e he
+        simp only [edges, selected, pairEdges, pairWires_par, pairFixed, MllFormula.dual,
+          fixedFrom, List.mem_append, List.mem_cons] at he ⊢
+        grind
+      have rootLeft : DRReach edges (b + 1) b := .single (Or.inr (by
+        simp [edges, selected, pairEdges, pairFixed, MllFormula.dual, fixedFrom]))
+      have rootRight : DRReach edges (b + 1 + formulaSize l.dual) b := .single (Or.inr (by
+        simp [edges, selected, pairEdges, pairFixed, MllFormula.dual, fixedFrom]))
+      have rootPar : DRReach edges a b := by
+        rcases hroot with rfl | rfl
+        · exact (DRReach.single (Or.inl (by simp [edges, selected, pairEdges]))).trans
+            ((leftPath (pairSupport_first _ _ _) (pairSupport_second _ _ _)).trans rootLeft)
+        · exact (DRReach.single (Or.inl (by simp [edges, selected, pairEdges]))).trans
+            ((rightPath (pairSupport_first _ _ _) (pairSupport_second _ _ _)).trans rootRight)
+      have toRoot {u : Nat} (hu : pairSupport (.par l r) a b u) : DRReach edges u b := by
+        rcases (pairSupport_par l r a b u).mp hu with rfl | rfl | hu | hu
+        · exact rootPar
+        · exact .refl _
+        · exact (leftPath hu (pairSupport_second _ _ _)).trans rootLeft
+        · exact (rightPath hu (pairSupport_second _ _ _)).trans rootRight
+      intro u hu v hv
+      exact (toRoot hu).trans (toRoot hv).symm
+    obtain ⟨eduals, tail, hduals, htail, rfl⟩ :=
+      (Selected.append_iff
+        (xs := choicesFrom (b + 1 + formulaSize l.dual) r.dual ++ choicesFrom (b + 1) l.dual)
+        (ys := ((a, a + 1), (a, a + 1 + formulaSize l)) ::
+          (choicesFrom (a + 1 + formulaSize l) r ++ choicesFrom (a + 1) l))).mp h
+    obtain ⟨edr, edl, hdr, hdl, rfl⟩ :=
+      (Selected.append_iff (xs := choicesFrom (b + 1 + formulaSize l.dual) r.dual)
+        (ys := choicesFrom (b + 1) l.dual)).mp hduals
+    cases htail with
+    | left hf =>
+      obtain ⟨er, el, hr, hl, rfl⟩ :=
+        (Selected.append_iff (xs := choicesFrom (a + 1 + formulaSize l) r)
+          (ys := choicesFrom (a + 1) l)).mp hf
+      exact body hdr hdl hr hl (Or.inl rfl)
+    | right hf =>
+      obtain ⟨er, el, hr, hl, rfl⟩ :=
+        (Selected.append_iff (xs := choicesFrom (a + 1 + formulaSize l) r)
+          (ys := choicesFrom (a + 1) l)).mp hf
+      exact body hdr hdl hr hl (Or.inr rfl)
+
+private def EdgesBounded (n : Nat) (edges : List DREdge) : Prop :=
+  ∀ u v, (u, v) ∈ edges → u < n ∧ v < n
+
+private def ComponentModel (n : Nat) (components : List Nat) (edges : List DREdge) : Prop :=
+  components.length = n ∧ (∀ c ∈ components, c < n) ∧
+    ∀ u, u < n → ∀ v, v < n →
+      (components.getD u 0 = components.getD v 0 ↔ DRReach edges u v)
+
+private def mergeComponents (components : List Nat) (u v : Nat) : List Nat :=
+  let cu := components.getD u 0
+  let cv := components.getD v 0
+  components.map fun c => if c == cv then cu else c
+
+private def collapseComponents (components : List Nat) : List DREdge → List Nat × Nat
+  | [] => (components, 0)
+  | (u, v) :: rest =>
+    let cu := components.getD u 0
+    let cv := components.getD v 0
+    if cu = cv then collapseComponents components rest
+    else
+      let result := collapseComponents (mergeComponents components u v) rest
+      (result.1, result.2 + 1)
+
+private theorem DRReach.empty {u v : Nat} (h : DRReach [] u v) : u = v := by
+  cases h with
+  | refl => rfl
+  | step h _ => simp at h
+
+private theorem DRReach.append_left {prev edges : List DREdge} {u v : Nat}
+    (h : DRReach prev u v) : DRReach (prev ++ edges) u v :=
+  h.mono fun _ h => by simp [List.mem_append, h]
+
+private theorem DRReach.remove_redundant {prev : List DREdge} {a b u v : Nat}
+    (hab : DRReach prev a b) (h : DRReach (prev ++ [(a, b)]) u v) : DRReach prev u v := by
+  induction h with
+  | refl => exact .refl _
+  | @step x y z edge _ ih =>
+    rcases edge with h | h
+    · simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at h
+      rcases h with h | h
+      · exact .step (Or.inl h) ih
+      · cases h
+        exact hab.trans ih
+    · simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at h
+      rcases h with h | h
+      · exact .step (Or.inr h) ih
+      · cases h
+        exact hab.symm.trans ih
+
+private theorem DRReach.right_bound {n : Nat} {edges : List DREdge}
+    (bounded : EdgesBounded n edges) {u v : Nat} (h : DRReach edges u v) (hu : u < n) : v < n := by
+  induction h with
+  | refl => exact hu
+  | @step x y z edge _ ih =>
+    have hy : y < n := by
+      rcases edge with h | h
+      · exact (bounded _ _ h).2
+      · exact (bounded _ _ h).1
+    exact ih hy
+
+private theorem getD_range {n i : Nat} (hi : i < n) : (List.range n).getD i 0 = i := by
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simpa using hi)]
+  simp
+
+private theorem ComponentModel.initial (n : Nat) : ComponentModel n (List.range n) [] := by
+  refine ⟨List.length_range, ?_, ?_⟩
+  · intro c hc
+    exact List.mem_range.mp hc
+  · intro u hu v hv
+    rw [getD_range hu, getD_range hv]
+    exact ⟨fun h => h ▸ .refl _, fun h => DRReach.empty h⟩
+
+private theorem getD_mem {components : List Nat} {u : Nat} (hu : u < components.length) :
+    components.getD u 0 ∈ components := by
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hu, Option.getD_some]
+  exact List.getElem_mem hu
+
+private theorem getD_merge {components : List Nat} (u v : Nat) {x : Nat}
+    (hx : x < components.length) :
+    (mergeComponents components u v).getD x 0 =
+      if components.getD x 0 = components.getD v 0 then components.getD u 0
+      else components.getD x 0 := by
+  simp [mergeComponents, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hx]
+
+private theorem merge_state {n : Nat} {components : List Nat} {u v : Nat} {edges : List DREdge}
+    (model : ComponentModel n components edges) (hu : u < n) :
+    (mergeComponents components u v).length = n ∧
+      ∀ c ∈ mergeComponents components u v, c < n := by
+  constructor
+  · simp [mergeComponents, model.1]
+  · intro c hc
+    simp only [mergeComponents, List.mem_map] at hc
+    obtain ⟨x, hx, rfl⟩ := hc
+    split
+    · exact model.2.1 _ (getD_mem (by simpa [model.1] using hu))
+    · exact model.2.1 _ hx
+
+private theorem merge_same_iff {components : List Nat} {u v x y : Nat}
+    (hx : x < components.length) (hy : y < components.length)
+    (_hne : components.getD u 0 ≠ components.getD v 0) :
+    (mergeComponents components u v).getD x 0 = (mergeComponents components u v).getD y 0 ↔
+      components.getD x 0 = components.getD y 0 ∨
+        (components.getD x 0 = components.getD u 0 ∧
+          components.getD y 0 = components.getD v 0) ∨
+        (components.getD x 0 = components.getD v 0 ∧
+          components.getD y 0 = components.getD u 0) := by
+  rw [getD_merge u v hx, getD_merge u v hy]
+  by_cases hxv : components.getD x 0 = components.getD v 0 <;>
+    by_cases hyv : components.getD y 0 = components.getD v 0 <;>
+    simp only [hxv, hyv, ite_true, ite_false] <;> grind
+
+private theorem ComponentModel.step_same {n : Nat} {components : List Nat} {edges : List DREdge}
+    {u v : Nat} (model : ComponentModel n components edges)
+    (hu : u < n) (hv : v < n) (same : components.getD u 0 = components.getD v 0) :
+    ComponentModel n components (edges ++ [(u, v)]) := by
+  refine ⟨model.1, model.2.1, ?_⟩
+  intro x hx y hy
+  constructor
+  · intro hs
+    exact ((model.2.2 x hx y hy).mp hs).append_left
+  · intro hr
+    apply (model.2.2 x hx y hy).mpr
+    exact DRReach.remove_redundant ((model.2.2 u hu v hv).mp same) hr
+
+private theorem ComponentModel.step_merge {n : Nat} {components : List Nat} {edges : List DREdge}
+    {u v : Nat} (model : ComponentModel n components edges)
+    (bounded : EdgesBounded n edges) (hu : u < n) (hv : v < n)
+    (different : components.getD u 0 ≠ components.getD v 0) :
+    ComponentModel n (mergeComponents components u v) (edges ++ [(u, v)]) := by
+  obtain ⟨length, labels⟩ := merge_state model hu
+  refine ⟨length, labels, ?_⟩
+  intro x hx y hy
+  have hx' : x < components.length := by simpa [model.1] using hx
+  have hy' : y < components.length := by simpa [model.1] using hy
+  rw [merge_same_iff hx' hy' different]
+  constructor
+  · rintro (same | (⟨xu, yv⟩ | ⟨xv, yu⟩))
+    · exact ((model.2.2 x hx y hy).mp same).append_left
+    · have xa := (model.2.2 x hx u hu).mp xu
+      have yv' := (model.2.2 y hy v hv).mp yv
+      exact (xa.append_left.trans (.single (Or.inl (by simp)))).trans yv'.symm.append_left
+    · have xb := (model.2.2 x hx v hv).mp xv
+      have ya := (model.2.2 y hy u hu).mp yu
+      exact (xb.append_left.trans (.single (Or.inr (by simp)))).trans ya.symm.append_left
+  · intro reach
+    have boundedAll : EdgesBounded n (edges ++ [(u, v)]) := by
+      intro a b hab
+      simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hab
+      rcases hab with hab | hab
+      · exact bounded _ _ hab
+      · have ha : a = u := congrArg Prod.fst hab
+        have hb : b = v := congrArg Prod.snd hab
+        simpa [ha, hb] using And.intro hu hv
+    have stepSame {a b : Nat} (ha : a < n) (hb : b < n)
+        (edge : (a, b) ∈ edges ++ [(u, v)] ∨ (b, a) ∈ edges ++ [(u, v)]) :
+        (mergeComponents components u v).getD a 0 =
+          (mergeComponents components u v).getD b 0 := by
+      rw [merge_same_iff (by simpa [model.1] using ha) (by simpa [model.1] using hb) different]
+      simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at edge
+      rcases edge with (h | h) | (h | h)
+      · exact Or.inl ((model.2.2 a ha b hb).mpr (.single (Or.inl h)))
+      · obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
+        exact Or.inr <| Or.inl ⟨rfl, rfl⟩
+      · exact Or.inl ((model.2.2 a ha b hb).mpr (.single (Or.inr h)))
+      · obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
+        exact Or.inr <| Or.inr ⟨rfl, rfl⟩
+    induction reach with
+    | refl => exact Or.inl rfl
+    | @step a b z edge tail ih =>
+      have ha : a < n := by
+        rcases edge with h | h
+        · exact (boundedAll _ _ h).1
+        · exact (boundedAll _ _ h).2
+      have hb : b < n := by
+        rcases edge with h | h
+        · exact (boundedAll _ _ h).2
+        · exact (boundedAll _ _ h).1
+      have hz : z < n := DRReach.right_bound boundedAll tail hb
+      apply (merge_same_iff (by simpa [model.1] using ha) (by simpa [model.1] using hz)
+        different).mp
+      exact (stepSame ha hb edge).trans ((merge_same_iff
+        (by simpa [model.1] using hb) (by simpa [model.1] using hz) different).mpr
+          (ih hb hz (by simpa [model.1] using hb) (by simpa [model.1] using hz)))
+
+private def classCount (labels components : List Nat) : Nat :=
+  labels.countP fun c => components.contains c
+
+private theorem classCount_ext {labels components components' : List Nat}
+    (h : ∀ c ∈ labels, components.contains c = components'.contains c) :
+    classCount labels components = classCount labels components' := by
+  induction labels with
+  | nil => rfl
+  | cons a labels ih =>
+    simp only [classCount, List.countP_cons] at ih ⊢
+    rw [h a (by simp), ih (fun c hc => h c (by simp [hc]))]
+
+private theorem classCount_all {labels components : List Nat}
+    (h : ∀ c ∈ labels, c ∈ components) : classCount labels components = labels.length := by
+  induction labels with
+  | nil => rfl
+  | cons a labels ih =>
+    simp only [classCount, List.countP_cons, List.length_cons] at ih ⊢
+    rw [ih (fun c hc => h c (by simp [hc]))]
+    have ha : components.contains a = true := List.contains_iff_mem.mpr (h a (by simp))
+    rw [ha]
+    rfl
+
+private theorem classCount_none {labels components : List Nat}
+    (h : ∀ c ∈ labels, c ∉ components) : classCount labels components = 0 := by
+  induction labels with
+  | nil => rfl
+  | cons a labels ih =>
+    simp only [classCount, List.countP_cons] at ih ⊢
+    rw [ih (fun c hc => h c (by simp [hc]))]
+    have ha : components.contains a = false := by
+      apply Bool.eq_false_iff.mpr
+      intro ha
+      exact h a (by simp) (List.contains_iff_mem.mp ha)
+    rw [ha]
+    rfl
+
+private theorem contains_eq_of_mem_iff {components components' : List Nat} {c : Nat}
+    (h : c ∈ components ↔ c ∈ components') : components.contains c = components'.contains c := by
+  apply Bool.eq_iff_iff.mpr
+  simpa only [List.contains_iff_mem] using h
+
+private theorem merge_contains {components : List Nat} {u v c : Nat}
+    (hcu : u < components.length) (hne : components.getD u 0 ≠ components.getD v 0) :
+    (mergeComponents components u v).contains c = true ↔
+      c ≠ components.getD v 0 ∧ c ∈ components := by
+  simp only [List.contains_iff_mem, mergeComponents, List.mem_map]
+  constructor
+  · rintro ⟨x, hx, hmap⟩
+    change (if x == components.getD v 0 then components.getD u 0 else x) = c at hmap
+    by_cases hxv : x = components.getD v 0
+    · subst x
+      rw [beq_self_eq_true] at hmap
+      simp only [ite_true] at hmap
+      rw [← hmap]
+      exact ⟨hne, getD_mem hcu⟩
+    · have hxbeq : (x == components.getD v 0) = false := by simpa using hxv
+      rw [hxbeq] at hmap
+      rw [← hmap]
+      exact ⟨hxv, hx⟩
+  · rintro ⟨hcv, hc⟩
+    refine ⟨c, hc, ?_⟩
+    change (if c == components.getD v 0 then components.getD u 0 else c) = c
+    have hcbeq : (c == components.getD v 0) = false := by simpa using hcv
+    rw [hcbeq]
+    rfl
+
+private theorem classCount_merge {labels components : List Nat} {u v : Nat}
+    (nodup : labels.Nodup) (hcvLabel : components.getD v 0 ∈ labels)
+    (hu : u < components.length) (hcv : components.getD v 0 ∈ components)
+    (different : components.getD u 0 ≠ components.getD v 0) :
+    classCount labels (mergeComponents components u v) + 1 = classCount labels components := by
+  induction labels with
+  | nil => simp at hcvLabel
+  | cons a labels ih =>
+    have nd := List.nodup_cons.mp nodup
+    by_cases ha : a = components.getD v 0
+    · subst a
+      have tail : classCount labels (mergeComponents components u v) =
+          classCount labels components := by
+        apply classCount_ext
+        intro c hc
+        have hne : c ≠ components.getD v 0 := by
+          intro eq
+          subst c
+          exact nd.1 hc
+        have h := merge_contains (c := c) hu different
+        simp only [hne, ne_eq, not_false_eq_true, true_and] at h
+        exact contains_eq_of_mem_iff (by simpa only [List.contains_iff_mem] using h)
+      simp only [classCount, List.countP_cons] at tail ⊢
+      rw [tail]
+      have hm : (mergeComponents components u v).contains (components.getD v 0) = false := by
+        apply Bool.eq_false_iff.mpr
+        intro h
+        exact (merge_contains hu different).mp h |>.1 rfl
+      have hc : components.contains (components.getD v 0) = true := List.contains_iff_mem.mpr hcv
+      rw [hm, hc]
+      rfl
+    · have hmem : components.getD v 0 ∈ labels := by
+        rcases List.mem_cons.mp hcvLabel with h | h
+        · exact False.elim (ha h.symm)
+        · exact h
+      have step := ih nd.2 hmem
+      have head : (mergeComponents components u v).contains a = components.contains a := by
+        have h := merge_contains (c := a) hu different
+        simp only [ha, ne_eq, not_false_eq_true, true_and] at h
+        exact contains_eq_of_mem_iff (by simpa only [List.contains_iff_mem] using h)
+      simp only [classCount, List.countP_cons] at step ⊢
+      rw [head]
+      omega
+
+private theorem classCount_singleton {labels : List Nat} {x : Nat}
+    (nodup : labels.Nodup) (hx : x ∈ labels) : classCount labels [x] = 1 := by
+  induction labels with
+  | nil => simp at hx
+  | cons a labels ih =>
+    have nd := List.nodup_cons.mp nodup
+    by_cases ha : a = x
+    · subst a
+      have none : classCount labels [x] = 0 := by
+        apply classCount_none
+        intro c hc
+        simp only [List.mem_singleton]
+        intro eq
+        subst c
+        exact nd.1 hc
+      simp only [classCount, List.countP_cons] at none ⊢
+      rw [none]
+      simp
+    · have hmem : x ∈ labels := by
+        rcases List.mem_cons.mp hx with h | h
+        · exact False.elim (ha h.symm)
+        · exact h
+      have step := ih nd.2 hmem
+      simp only [classCount, List.countP_cons] at step ⊢
+      rw [step]
+      have head : [x].contains a = false := by simp [ha]
+      rw [head]
+      rfl
+
+private theorem classCount_constant {labels components : List Nat} {x : Nat}
+    (nodup : labels.Nodup) (hxLabel : x ∈ labels) (hx : x ∈ components)
+    (constant : ∀ c ∈ components, c = x) : classCount labels components = 1 := by
+  rw [classCount_ext (components' := [x]) (by
+    intro c _
+    apply contains_eq_of_mem_iff
+    simp only [List.mem_singleton]
+    exact ⟨fun hc => constant c hc, fun hc => hc ▸ hx⟩)]
+  exact classCount_singleton nodup hxLabel
+
+private theorem collapse_accepted_le (components : List Nat) (edges : List DREdge) :
+    (collapseComponents components edges).2 ≤ edges.length := by
+  induction edges generalizing components with
+  | nil => exact Nat.le_refl 0
+  | cons e edges ih =>
+    rcases e with ⟨u, v⟩
+    simp only [collapseComponents, List.length_cons]
+    split
+    · exact Nat.le_trans (ih components) (Nat.le_succ _)
+    · have h := ih (mergeComponents components u v)
+      omega
+
+private def allSame : List Nat → Bool
+  | [] => false
+  | c :: cs => cs.all (· == c)
+
+private theorem collapse_invariants {n : Nat} {components : List Nat} {prev edges : List DREdge}
+    (model : ComponentModel n components prev) (boundedPrev : EdgesBounded n prev)
+    (bounded : EdgesBounded n edges) :
+    let result := collapseComponents components edges
+    ComponentModel n result.1 (prev ++ edges) ∧
+      classCount (List.range n) result.1 + result.2 = classCount (List.range n) components := by
+  induction edges generalizing components prev with
+  | nil =>
+    simp only [collapseComponents, List.append_nil, Nat.add_zero]
+    exact ⟨model, True.intro⟩
+  | cons e edges ih =>
+    rcases e with ⟨u, v⟩
+    have hu : u < n := (bounded u v (by simp : (u, v) ∈ (u, v) :: edges)).1
+    have hv : v < n := (bounded u v (by simp : (u, v) ∈ (u, v) :: edges)).2
+    have boundedTail : EdgesBounded n edges := by
+      intro a b h
+      exact bounded a b (by simp [h])
+    have boundedStep : EdgesBounded n (prev ++ [(u, v)]) := by
+      intro a b h
+      simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at h
+      rcases h with h | h
+      · exact boundedPrev _ _ h
+      · have ha : a = u := congrArg Prod.fst h
+        have hb : b = v := congrArg Prod.snd h
+        simpa [ha, hb] using And.intro hu hv
+    by_cases same : components.getD u 0 = components.getD v 0
+    · simp only [collapseComponents, same, ite_true]
+      have step := model.step_same hu hv same
+      simpa only [List.append_assoc, List.cons_append, List.nil_append] using
+        ih step boundedStep boundedTail
+    · simp only [collapseComponents, same, ite_false]
+      have step := model.step_merge boundedPrev hu hv same
+      have next := ih step boundedStep boundedTail
+      have hu' : u < components.length := by simpa [model.1] using hu
+      have hcv : components.getD v 0 ∈ components := getD_mem (by simpa [model.1] using hv)
+      have hcvLabel : components.getD v 0 ∈ List.range n :=
+        List.mem_range.mpr (model.2.1 _ hcv)
+      have count := classCount_merge (labels := List.range n) List.nodup_range hcvLabel hu' hcv same
+      dsimp only at next ⊢
+      rw [List.append_assoc] at next
+      exact ⟨next.1, by omega⟩
+
+private theorem switchingIsTree_cons_same {components : List Nat} {u v : Nat} {edges : List DREdge}
+    (same : components.getD u 0 = components.getD v 0) :
+    switchingIsTree components ((u, v) :: edges) = false := by
+  unfold switchingIsTree
+  change ((components.getD u 0 != components.getD v 0) &&
+    switchingIsTree (mergeComponents components u v) edges) = false
+  have h : (components.getD u 0 != components.getD v 0) = false := by
+    apply Bool.eq_false_iff.mpr
+    intro h
+    exact (bne_iff_ne.mp h) same
+  rw [h]
+  rfl
+
+private theorem switchingIsTree_cons_merge {components : List Nat} {u v : Nat} {edges : List DREdge}
+    (different : components.getD u 0 ≠ components.getD v 0) :
+    switchingIsTree components ((u, v) :: edges) =
+      switchingIsTree (mergeComponents components u v) edges := by
+  rw [switchingIsTree]
+  change ((components.getD u 0 != components.getD v 0) &&
+    switchingIsTree (mergeComponents components u v) edges) = _
+  have h : (components.getD u 0 != components.getD v 0) = true := bne_iff_ne.mpr different
+  rw [h]
+  simp only [Bool.true_and]
+
+private theorem switchingIsTree_collapse (components : List Nat) (edges : List DREdge) :
+    switchingIsTree components edges = true ↔
+      allSame (collapseComponents components edges).1 = true ∧
+        (collapseComponents components edges).2 = edges.length := by
+  induction edges generalizing components with
+  | nil =>
+    cases components <;> simp [switchingIsTree, collapseComponents, allSame]
+  | cons e edges ih =>
+    rcases e with ⟨u, v⟩
+    by_cases same : components.getD u 0 = components.getD v 0
+    · have le := collapse_accepted_le components edges
+      rw [switchingIsTree_cons_same same]
+      simp only [Bool.false_eq_true, collapseComponents, same, ite_true, List.length_cons,
+        false_iff]
+      intro h
+      have hk := h.2
+      omega
+    · rw [switchingIsTree_cons_merge same, ih]
+      simp only [collapseComponents, same, ite_false, List.length_cons]
+      constructor
+      · intro h
+        exact ⟨h.1, by omega⟩
+      · intro h
+        exact ⟨h.1, by omega⟩
+
+private theorem allSame_classCount {n : Nat} {components : List Nat} {edges : List DREdge}
+    (model : ComponentModel n components edges) (hn : 0 < n) (same : allSame components = true) :
+    classCount (List.range n) components = 1 := by
+  cases components with
+  | nil =>
+    have h := model.1
+    simp only [List.length_nil] at h
+    omega
+  | cons x xs =>
+    simp only [allSame, List.all_eq_true] at same
+    apply classCount_constant List.nodup_range
+      (List.mem_range.mpr (model.2.1 x (by simp))) (by simp)
+    intro c hc
+    rcases List.mem_cons.mp hc with rfl | hc
+    · rfl
+    · exact beq_iff_eq.mp (same c hc)
+
+private theorem switchingIsTree_of_connected {n : Nat} {edges : List DREdge}
+    (hn : 0 < n) (bounded : EdgesBounded n edges) (count : edges.length + 1 = n)
+    (connected : ∀ u, u < n → ∀ v, v < n → DRReach edges u v) :
+    switchingIsTree (List.range n) edges = true := by
+  let result := collapseComponents (List.range n) edges
+  have inv := collapse_invariants (ComponentModel.initial n)
+    (by intro u v h; contradiction) bounded
+  dsimp only [List.nil_append] at inv
+  have same : allSame result.1 = true := by
+    have len : result.1.length = n := inv.1.1
+    have hn' : 0 < result.1.length := by omega
+    cases h : result.1 with
+    | nil => simp [h] at hn'
+    | cons x xs =>
+      simp only [allSame, List.all_eq_true]
+      intro c hc
+      have hc' : c ∈ x :: xs := by simp [hc]
+      obtain ⟨i, hi, hget⟩ := List.getElem_of_mem hc'
+      have hiN : i < n := by
+        have len' : (x :: xs).length = n := by rw [← h]; exact len
+        have hi' : i < (x :: xs).length := hi
+        omega
+      have reach := connected 0 hn i hiN
+      have labels := (inv.1.2.2 0 hn i hiN).mpr reach
+      rw [h] at labels
+      have zero : (x :: xs).getD 0 0 = x := rfl
+      rw [zero, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi,
+        Option.getD_some, hget] at labels
+      exact beq_iff_eq.mpr labels.symm
+  have classes := allSame_classCount inv.1 hn same
+  have initialClasses : classCount (List.range n) (List.range n) = n := by
+    simpa using classCount_all (labels := List.range n) (components := List.range n) (fun _ h => h)
+  rw [classes, initialClasses] at inv
+  apply (switchingIsTree_collapse (List.range n) edges).mpr
+  exact ⟨same, by omega⟩
+
+private theorem DRReach.perm {edges edges' : List DREdge} {u v : Nat}
+    (perm : edges.Perm edges') (h : DRReach edges u v) : DRReach edges' u v :=
+  h.mono fun _ he => perm.mem_iff.mp he
+
+private theorem allSwitchings_of_connected {n : Nat} {choices : List (DREdge × DREdge)}
+    {base : List DREdge} (hn : 0 < n)
+    (bounded : ∀ selected, Selected choices selected → EdgesBounded n (selected ++ base))
+    (count : ∀ selected, Selected choices selected → (selected ++ base).length + 1 = n)
+    (connected : ∀ selected, Selected choices selected →
+      ∀ u, u < n → ∀ v, v < n → DRReach (selected ++ base) u v) :
+    allSwitchings n base choices = true := by
+  induction choices generalizing base with
+  | nil =>
+    apply switchingIsTree_of_connected hn (bounded [] .nil) (count [] .nil)
+    intro u hu v hv
+    simpa using connected [] .nil u hu v hv
+  | cons choice choices ih =>
+    rcases choice with ⟨left, right⟩
+    simp only [allSwitchings, Bool.and_eq_true_iff]
+    constructor
+    · apply ih
+      · intro selected h
+        have perm : (selected ++ left :: base).Perm (left :: (selected ++ base)) :=
+          List.perm_middle
+        have hb := bounded (left :: selected) (.left h)
+        intro u v huv
+        exact hb u v (perm.mem_iff.mp huv)
+      · intro selected h
+        have hc := count (left :: selected) (.left h)
+        simp only [List.length_append, List.length_cons] at hc ⊢
+        omega
+      · intro selected h u hu v hv
+        have perm : (selected ++ left :: base).Perm (left :: (selected ++ base)) :=
+          List.perm_middle
+        exact DRReach.perm perm.symm (connected (left :: selected) (.left h) u hu v hv)
+    · apply ih
+      · intro selected h
+        have perm : (selected ++ right :: base).Perm (right :: (selected ++ base)) :=
+          List.perm_middle
+        have hb := bounded (right :: selected) (.right h)
+        intro u v huv
+        exact hb u v (perm.mem_iff.mp huv)
+      · intro selected h
+        have hc := count (right :: selected) (.right h)
+        simp only [List.length_append, List.length_cons] at hc ⊢
+        omega
+      · intro selected h u hu v hv
+        have perm : (selected ++ right :: base).Perm (right :: (selected ++ base)) :=
+          List.perm_middle
+        exact DRReach.perm perm.symm (connected (right :: selected) (.right h) u hu v hv)
+
+private def VertexInBox (start size u : Nat) : Prop := start ≤ u ∧ u < start + size
+private def EdgeInBox (start size : Nat) (e : DREdge) : Prop :=
+  VertexInBox start size e.1 ∧ VertexInBox start size e.2
+private def EdgesInBox (start size : Nat) (edges : List DREdge) : Prop :=
+  ∀ e ∈ edges, EdgeInBox start size e
+private def ChoicesInBox (start size : Nat) (choices : List (DREdge × DREdge)) : Prop :=
+  ∀ e ∈ choices, EdgeInBox start size e.1 ∧ EdgeInBox start size e.2
+
+private theorem EdgeInBox.weaken {start size start' size' : Nat} {e : DREdge}
+    (h : EdgeInBox start size e) (hs : start' ≤ start) (hn : start + size ≤ start' + size') :
+    EdgeInBox start' size' e := by
+  obtain ⟨⟨hu, hu'⟩, ⟨hv, hv'⟩⟩ := h
+  exact ⟨⟨by omega, by omega⟩, ⟨by omega, by omega⟩⟩
+
+private theorem leavesFrom_inBox {α : Type} (start : Nat) (f : MllFormula α) :
+    ∀ u ∈ leavesFrom start f, VertexInBox start (formulaSize f) u := by
+  induction f generalizing start with
+  | pos _ | neg _ =>
+    intro u h
+    simp only [leavesFrom, List.mem_singleton] at h
+    subst u
+    exact ⟨Nat.le_refl _, by simp [formulaSize, MllFormula.leaves, MllFormula.gates]⟩
+  | tensor l r ihl ihr =>
+    rw [formulaSize_tensor]
+    intro u h
+    simp only [leavesFrom, List.mem_append] at h
+    rcases h with h | h
+    · obtain ⟨hl, hu⟩ := ihl (start + 1) u h
+      exact ⟨by omega, by omega⟩
+    · obtain ⟨hl, hu⟩ := ihr (start + 1 + formulaSize l) u h
+      exact ⟨by omega, by omega⟩
+  | par l r ihl ihr =>
+    rw [formulaSize_par]
+    intro u h
+    simp only [leavesFrom, List.mem_append] at h
+    rcases h with h | h
+    · obtain ⟨hl, hu⟩ := ihl (start + 1) u h
+      exact ⟨by omega, by omega⟩
+    · obtain ⟨hl, hu⟩ := ihr (start + 1 + formulaSize l) u h
+      exact ⟨by omega, by omega⟩
+
+private theorem fixedFrom_inBox {α : Type} (start : Nat) (f : MllFormula α) :
+    EdgesInBox start (formulaSize f) (fixedFrom start f) := by
+  induction f generalizing start with
+  | pos _ | neg _ => intro e h; contradiction
+  | tensor l r ihl ihr =>
+    rw [formulaSize_tensor]
+    intro e h
+    simp only [fixedFrom, List.mem_cons, List.mem_append] at h
+    rcases h with h | h | h | h
+    · subst e
+      exact ⟨⟨Nat.le_refl _, by have := formulaSize_pos l; omega⟩,
+        ⟨by omega, by have := formulaSize_pos l; omega⟩⟩
+    · subst e
+      exact ⟨⟨Nat.le_refl _, by have := formulaSize_pos r; omega⟩,
+        ⟨by omega, by have := formulaSize_pos r; omega⟩⟩
+    · obtain ⟨⟨hl, hu⟩, ⟨hr, hv⟩⟩ := ihr (start + 1 + formulaSize l) e h
+      exact ⟨⟨by omega, by omega⟩, ⟨by omega, by omega⟩⟩
+    · obtain ⟨⟨hl, hu⟩, ⟨hr, hv⟩⟩ := ihl (start + 1) e h
+      exact ⟨⟨by omega, by omega⟩, ⟨by omega, by omega⟩⟩
+  | par l r ihl ihr =>
+    rw [formulaSize_par]
+    intro e h
+    simp only [fixedFrom, List.mem_append] at h
+    rcases h with h | h
+    · obtain ⟨⟨hl, hu⟩, ⟨hr, hv⟩⟩ := ihr (start + 1 + formulaSize l) e h
+      exact ⟨⟨by omega, by omega⟩, ⟨by omega, by omega⟩⟩
+    · obtain ⟨⟨hl, hu⟩, ⟨hr, hv⟩⟩ := ihl (start + 1) e h
+      exact ⟨⟨by omega, by omega⟩, ⟨by omega, by omega⟩⟩
+
+private theorem choicesFrom_inBox {α : Type} (start : Nat) (f : MllFormula α) :
+    ChoicesInBox start (formulaSize f) (choicesFrom start f) := by
+  induction f generalizing start with
+  | pos _ | neg _ => intro e h; contradiction
+  | tensor l r ihl ihr =>
+    rw [formulaSize_tensor]
+    intro e h
+    simp only [choicesFrom, List.mem_append] at h
+    rcases h with h | h
+    · obtain ⟨he₁, he₂⟩ := ihr (start + 1 + formulaSize l) e h
+      exact ⟨he₁.weaken (by omega) (by omega), he₂.weaken (by omega) (by omega)⟩
+    · obtain ⟨he₁, he₂⟩ := ihl (start + 1) e h
+      exact ⟨he₁.weaken (by omega) (by omega), he₂.weaken (by omega) (by omega)⟩
+  | par l r ihl ihr =>
+    rw [formulaSize_par]
+    intro e h
+    simp only [choicesFrom, List.mem_cons, List.mem_append] at h
+    rcases h with h | h | h
+    · subst e
+      have hl := formulaSize_pos l
+      have hr := formulaSize_pos r
+      simp only [EdgeInBox, VertexInBox]
+      exact ⟨by refine ⟨⟨?_, ?_⟩, ⟨?_, ?_⟩⟩ <;> omega,
+        by refine ⟨⟨?_, ?_⟩, ⟨?_, ?_⟩⟩ <;> omega⟩
+    · obtain ⟨he₁, he₂⟩ := ihr (start + 1 + formulaSize l) e h
+      exact ⟨he₁.weaken (by omega) (by omega), he₂.weaken (by omega) (by omega)⟩
+    · obtain ⟨he₁, he₂⟩ := ihl (start + 1) e h
+      exact ⟨he₁.weaken (by omega) (by omega), he₂.weaken (by omega) (by omega)⟩
+
+private theorem selected_inBox {start size : Nat} {choices : List (DREdge × DREdge)}
+    {selected : List DREdge} (h : Selected choices selected)
+    (box : ChoicesInBox start size choices) : EdgesInBox start size selected := by
+  induction h with
+  | nil => intro e h; contradiction
+  | @left left right choices rest h ih =>
+    have root := box (left, right) (List.mem_cons_self)
+    intro e he
+    rcases List.mem_cons.mp he with rfl | he
+    · exact root.1
+    · exact ih (fun c hc => box c (List.mem_cons_of_mem _ hc)) e he
+  | @right left right choices rest h ih =>
+    have root := box (left, right) (List.mem_cons_self)
+    intro e he
+    rcases List.mem_cons.mp he with rfl | he
+    · exact root.2
+    · exact ih (fun c hc => box c (List.mem_cons_of_mem _ hc)) e he
+
+private theorem zip_inBox {a b : Nat} {size₁ size₂ : Nat} {xs ys : List Nat}
+    (hx : ∀ u ∈ xs, VertexInBox a size₁ u) (hy : ∀ v ∈ ys, VertexInBox b size₂ v) :
+    ∀ e ∈ xs.zip ys, VertexInBox a size₁ e.1 ∧ VertexInBox b size₂ e.2 := by
+  induction xs generalizing ys with
+  | nil => intro e h; contradiction
+  | cons x xs ih =>
+    cases ys with
+    | nil => intro e h; contradiction
+    | cons y ys =>
+      intro e h
+      simp only [List.zip] at h
+      rcases List.mem_cons.mp h with heq | htail
+      · rw [heq]
+        exact ⟨hx x (List.mem_cons_self), hy y (List.mem_cons_self)⟩
+      · exact ih (fun u hu => hx u (List.mem_cons_of_mem _ hu))
+          (fun v hv => hy v (List.mem_cons_of_mem _ hv)) e htail
+
+private theorem pairWires_length {α : Type} (f : MllFormula α) (a b : Nat) :
+    (pairWires f a b).length = f.leaves := by
+  simp [pairWires, List.length_zip, leavesFrom_length, MllFormula.dual_leaves]
+
+private theorem pairChoices_inBox {α : Type} (f : MllFormula α) :
+    ChoicesInBox 0 (formulaSize f + formulaSize f.dual)
+      (pairChoices f 0 (formulaSize f)) := by
+  intro e h
+  simp only [pairChoices, List.mem_append] at h
+  rcases h with h | h
+  · obtain ⟨he₁, he₂⟩ := choicesFrom_inBox (formulaSize f) f.dual e h
+    exact ⟨he₁.weaken (by omega) (by omega), he₂.weaken (by omega) (by omega)⟩
+  · obtain ⟨he₁, he₂⟩ := choicesFrom_inBox 0 f e h
+    exact ⟨he₁.weaken (by omega) (by omega), he₂.weaken (by omega) (by omega)⟩
+
+private theorem pairWires_inBox {α : Type} (f : MllFormula α) :
+    EdgesInBox 0 (formulaSize f + formulaSize f.dual) (pairWires f 0 (formulaSize f)) := by
+  intro e h
+  obtain ⟨he₁, he₂⟩ := zip_inBox
+    (leavesFrom_inBox 0 f) (leavesFrom_inBox (formulaSize f) f.dual) e h
+  exact ⟨⟨Nat.zero_le _, Nat.lt_of_lt_of_le he₁.2
+      (by simp)⟩,
+    ⟨Nat.zero_le _, by simpa only [Nat.zero_add] using he₂.2⟩⟩
+
+private theorem pairFixed_inBox {α : Type} (f : MllFormula α) :
+    EdgesInBox 0 (formulaSize f + formulaSize f.dual) (pairFixed f 0 (formulaSize f)) := by
+  intro e h
+  simp only [pairFixed, List.mem_append] at h
+  rcases h with h | h
+  · exact (fixedFrom_inBox (formulaSize f) f.dual e h).weaken (by omega) (by omega)
+  · exact (fixedFrom_inBox 0 f e h).weaken (by omega) (by omega)
+
+private theorem pair_edges_bounded {α : Type} (f : MllFormula α) {selected : List DREdge}
+    (h : Selected (pairChoices f 0 (formulaSize f)) selected) :
+    EdgesBounded (formulaSize f + formulaSize f.dual)
+      (selected ++ pairWires f 0 (formulaSize f) ++ pairFixed f 0 (formulaSize f)) := by
+  have selectedBox := selected_inBox h (pairChoices_inBox f)
+  have wiresBox := pairWires_inBox f
+  have fixedBox := pairFixed_inBox f
+  intro u v huv
+  simp only [List.mem_append] at huv
+  rcases huv with (huv | huv) | huv
+  · have he := selectedBox (u, v) huv
+    exact ⟨by simpa using he.1.2, by simpa using he.2.2⟩
+  · have he := wiresBox (u, v) huv
+    exact ⟨by simpa using he.1.2, by simpa using he.2.2⟩
+  · have he := fixedBox (u, v) huv
+    exact ⟨by simpa using he.1.2, by simpa using he.2.2⟩
+
+private theorem pair_edges_count {α : Type} (f : MllFormula α) {selected : List DREdge}
+    (h : Selected (pairChoices f 0 (formulaSize f)) selected) :
+    (selected ++ pairWires f 0 (formulaSize f) ++ pairFixed f 0 (formulaSize f)).length + 1 =
+      formulaSize f + formulaSize f.dual := by
+  have hs := h.length
+  have hg := f.tensor_add_par_eq_gates
+  have hl := f.gates_add_one
+  simp only [List.length_append, hs, pairWires_length, pairChoices, pairFixed,
+    choicesFrom_length, fixedFrom_length, formulaSize_dual, MllFormula.dual_parCount,
+    MllFormula.dual_tensorCount]
+  simp only [formulaSize]
+  omega
+
+private theorem pair_support_of_bound {α : Type} (f : MllFormula α) {u : Nat}
+    (hu : u < formulaSize f + formulaSize f.dual) : pairSupport f 0 (formulaSize f) u := by
+  by_cases h : u < formulaSize f
+  · exact Or.inl ⟨Nat.zero_le _, by simpa using h⟩
+  · exact Or.inr ⟨by omega, by omega⟩
+
+private theorem eta_allSwitchings {α : Type} (f : MllFormula α) :
+    allSwitchings (formulaSize f + formulaSize f.dual)
+      (pairWires f 0 (formulaSize f) ++ pairFixed f 0 (formulaSize f))
+      (pairChoices f 0 (formulaSize f)) = true := by
+  apply allSwitchings_of_connected
+    (by have := formulaSize_pos f; omega)
+  · intro selected h
+    simpa only [List.append_assoc] using pair_edges_bounded f h
+  · intro selected h
+    simpa only [List.append_assoc] using pair_edges_count f h
+  · intro selected h u hu v hv
+    simpa only [pairEdges, List.append_assoc] using
+      pairConnected f 0 (formulaSize f) h u (pair_support_of_bound f hu)
+        v (pair_support_of_bound f hv)
+
+private def etaGraph {α : Type} (f : MllFormula α) : DRGraph :=
+  [f, f.dual].foldl DRGraph.addFormula {}
+
+private theorem etaGraph_next {α : Type} (f : MllFormula α) :
+    (etaGraph f).next = formulaSize f + formulaSize f.dual := by
+  simp [etaGraph, DRGraph.addFormula_spec]
+
+private theorem etaGraph_fixed {α : Type} (f : MllFormula α) :
+    (etaGraph f).fixed = pairFixed f 0 (formulaSize f) := by
+  simp [etaGraph, DRGraph.addFormula_spec, pairFixed]
+
+private theorem etaGraph_choices {α : Type} (f : MllFormula α) :
+    (etaGraph f).choices = pairChoices f 0 (formulaSize f) := by
+  simp [etaGraph, DRGraph.addFormula_spec, pairChoices]
+
+private theorem etaGraph_leaves {α : Type} (f : MllFormula α) :
+    (etaGraph f).leavesRev.reverse =
+      leavesFrom 0 f ++ leavesFrom (formulaSize f) f.dual := by
+  simp [etaGraph, DRGraph.addFormula_spec, List.reverse_append]
+
+private theorem eta_mate_head_early {α : Type} (f : MllFormula α) {i : Nat}
+    (hi : i < f.leaves) : (etaIdentity f).mate i = f.leaves + i := by
+  simp [mate, etaIdentity, List.getElem?_append_left, hi, Nat.add_comm]
+
+private theorem eta_mate_tail_early {α : Type} (f : MllFormula α) {i : Nat}
+    (hi : i < f.leaves) : (etaIdentity f).mate (f.leaves + i) = i := by
+  simp [mate, etaIdentity, hi]
+
+private theorem eta_left_read {α : Type} (f : MllFormula α) {i : Nat}
+    (hi : i < f.leaves) :
+    (leavesFrom 0 f ++ leavesFrom (formulaSize f) f.dual).getD i 0 =
+      (leavesFrom 0 f).getD i 0 := by
+  simp [List.getD_eq_getElem?_getD, List.getElem?_append_left, leavesFrom_length, hi]
+
+private theorem eta_right_read {α : Type} (f : MllFormula α) (i : Nat) :
+    (leavesFrom 0 f ++ leavesFrom (formulaSize f) f.dual).getD (f.leaves + i) 0 =
+      (leavesFrom (formulaSize f) f.dual).getD i 0 := by
+  simp [List.getD_eq_getElem?_getD, List.getElem?_append_right, leavesFrom_length]
+
+private theorem zip_eq_range_map {xs ys : List Nat} (h : xs.length = ys.length) :
+    xs.zip ys = (List.range xs.length).map fun i => (xs.getD i 0, ys.getD i 0) := by
+  apply List.ext_getElem
+  · simp [List.length_zip, h]
+  · intro i hi hj
+    have hix : i < xs.length := by simpa [List.length_zip, h] using hi
+    have hiy : i < ys.length := by omega
+    simp only [List.getElem_zip, List.getElem_map, List.getElem_range]
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hix,
+      List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hiy]
+    rfl
+
+private theorem eta_first_wires {α : Type} (f : MllFormula α) {xs : List Nat}
+    (hx : ∀ i ∈ xs, i < f.leaves) :
+    xs.filterMap (fun i =>
+      let j := (etaIdentity f).mate i
+      if i < j then some
+        ((leavesFrom 0 f ++ leavesFrom (formulaSize f) f.dual).getD i 0,
+          (leavesFrom 0 f ++ leavesFrom (formulaSize f) f.dual).getD j 0)
+      else none) =
+    xs.map fun i => ((leavesFrom 0 f).getD i 0,
+      (leavesFrom (formulaSize f) f.dual).getD i 0) := by
+  induction xs with
+  | nil => rfl
+  | cons i xs ih =>
+    have hi : i < f.leaves := hx i (by simp)
+    simp only [List.filterMap_cons, List.map_cons]
+    rw [eta_mate_head_early f hi]
+    have hlt : i < f.leaves + i := by have := f.leaves_pos; omega
+    simp only [hlt, ite_true]
+    rw [eta_left_read f hi, eta_right_read]
+    congr 1
+    exact ih (fun j hj => hx j (by simp [hj]))
+
+private theorem eta_second_wires {α : Type} (f : MllFormula α) {xs : List Nat}
+    (hx : ∀ i ∈ xs, i < f.leaves) :
+    (xs.map (fun i => f.leaves + i)).filterMap (fun i =>
+      let j := (etaIdentity f).mate i
+      if i < j then some
+        ((leavesFrom 0 f ++ leavesFrom (formulaSize f) f.dual).getD i 0,
+          (leavesFrom 0 f ++ leavesFrom (formulaSize f) f.dual).getD j 0)
+      else none) = [] := by
+  induction xs with
+  | nil => rfl
+  | cons i xs ih =>
+    have hi : i < f.leaves := hx i (by simp)
+    simp only [List.map_cons, List.filterMap_cons]
+    rw [eta_mate_tail_early f hi]
+    have hnot : ¬ f.leaves + i < i := by omega
+    simp only [hnot, ite_false]
+    exact ih (fun j hj => hx j (by simp [hj]))
+
+private theorem eta_wires {α : Type} (f : MllFormula α) :
+    (List.range (f.leaves + f.leaves)).filterMap (fun i =>
+      let j := (etaIdentity f).mate i
+      if i < j then some
+        ((leavesFrom 0 f ++ leavesFrom (formulaSize f) f.dual).getD i 0,
+          (leavesFrom 0 f ++ leavesFrom (formulaSize f) f.dual).getD j 0)
+      else none) = pairWires f 0 (formulaSize f) := by
+  rw [List.range_add]
+  simp only [List.filterMap_append]
+  rw [eta_first_wires f (fun _ h => List.mem_range.mp h),
+    eta_second_wires f (fun _ h => List.mem_range.mp h), List.append_nil]
+  have hlen : (leavesFrom 0 f).length = (leavesFrom (formulaSize f) f.dual).length := by
+    rw [leavesFrom_length, leavesFrom_length, MllFormula.dual_leaves]
+  simpa only [pairWires, leavesFrom_length] using (zip_eq_range_map hlen).symm
+
+private theorem eta_leaves_length {α : Type} (f : MllFormula α) :
+    (leavesFrom 0 f ++ leavesFrom (formulaSize f) f.dual).length = f.leaves + f.leaves := by
+  simp [leavesFrom_length, MllFormula.dual_leaves]
+
+private theorem eta_partner_length_early {α : Type} (f : MllFormula α) :
+    (etaIdentity f).partner.length = f.leaves + f.leaves := by
+  simp [etaIdentity]
+
+private theorem eta_matching_guard {α : Type} (f : MllFormula α) :
+    (List.range (f.leaves + f.leaves)).all (fun i =>
+      let j := (etaIdentity f).mate i
+      j < f.leaves + f.leaves && j != i && (etaIdentity f).mate j == i) = true := by
+  rw [List.all_eq_true]
+  intro i hi
+  dsimp only
+  have hiN : i < f.leaves + f.leaves := List.mem_range.mp hi
+  by_cases h : i < f.leaves
+  · rw [eta_mate_head_early f h, eta_mate_tail_early f h]
+    have hn := f.leaves_pos
+    simp [show f.leaves + i < f.leaves + f.leaves by omega] <;> omega
+  · let k := i - f.leaves
+    have hk : k < f.leaves := by dsimp [k]; omega
+    have he : i = f.leaves + k := by dsimp [k]; omega
+    rw [he, eta_mate_tail_early f hk, eta_mate_head_early f hk]
+    have hn := f.leaves_pos
+    simp [show k < f.leaves + f.leaves by omega] <;> omega
+
+/-- Every canonical η-expanded identity net passes every Danos–Regnier switching. -/
+theorem etaIdentity_danosRegnier {α : Type} (ψ : MllFormula α) :
+    checkDanosRegnier (etaIdentity ψ) = true := by
+  simp only [checkDanosRegnier]
+  rw [show (etaIdentity ψ).conclusions = [ψ, ψ.dual] from rfl]
+  rw [show [ψ, ψ.dual].foldl DRGraph.addFormula {} = etaGraph ψ from rfl]
+  rw [etaGraph_leaves, eta_leaves_length, eta_matching_guard, eta_wires,
+    eta_partner_length_early, beq_self_eq_true, etaGraph_next, etaGraph_fixed,
+    etaGraph_choices]
+  simp only [Bool.true_and]
+  exact eta_allSwitchings ψ
+
 /-! ### General Water-Lock Theorem for Fontana's Figure 7 Rule -/
 
 
