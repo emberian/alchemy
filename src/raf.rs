@@ -278,9 +278,35 @@ pub fn command(args: &[String]) {
                 .map_or(ReduceConfig::default().max_steps, |s| s.parse().unwrap()),
         ),
         Some("gamma2") => atlas::gamma2(),
+        Some("catalog") => {
+            use std::io::Write;
+            let out = std::io::stdout();
+            let mut out = std::io::BufWriter::new(out.lock());
+            for (id, p) in census(args.get(1).map_or(5, |v| v.parse().unwrap()), true)
+                .iter()
+                .enumerate()
+            {
+                write!(out, "{id} {} {}", p.size(), open(p)).unwrap();
+                for (k, ports) in p.kinds.iter().zip(&p.ports) {
+                    let mut word = (k.bath_idx().unwrap() as u32) << 24;
+                    for (i, q) in ports.iter().enumerate() {
+                        if q.node() < p.size() {
+                            word |= q.0 << (8 * i);
+                        }
+                    }
+                    write!(out, " {word}").unwrap();
+                }
+                writeln!(out).unwrap();
+            }
+            out.flush().unwrap();
+        }
+        Some("eligible") => eligible(&args[1..]),
+        Some("doubletons") => doubletons(args.get(1).map_or(5, |s| s.parse().unwrap())),
+        Some("codes") => codes(&args[1..]),
         Some("table") => export(&args[1..]),
         Some("sweep") => atlas::sweep(&args[1..]),
-        Some("small") => small_atlas(),
+        Some("core5") => core5(),
+        Some("small") => small_atlas(args.get(1).map_or(LIMIT, |x| x.parse().unwrap())),
         Some("diagonal") => diagonal(
             &census(5, true),
             args.get(1)
@@ -299,6 +325,18 @@ pub fn command(args: &[String]) {
         Some("pair") => {
             let a = args[1].parse().unwrap();
             let b = args[2].parse().unwrap();
+            let limit = args.get(5).map_or(LIMIT, |s| s.parse().unwrap());
+            let bath = match args.get(4).map(String::as_str).unwrap_or("ample") {
+                "bounded" => BOUNDED,
+                "ample" => Bath([limit as u64 + 1; 4]),
+                s => Bath(
+                    s.split(',')
+                        .map(|k| k.parse().expect("unsigned bath component"))
+                        .collect::<Vec<_>>()
+                        .try_into()
+                        .expect("bath needs four components"),
+                ),
+            };
             lookup(
                 &census(5, true),
                 a,
@@ -308,15 +346,12 @@ pub fn command(args: &[String]) {
                     "full" => true,
                     _ => panic!("strict | full"),
                 },
-                if args.get(4).is_some_and(|s| s == "bounded") {
-                    BOUNDED
-                } else {
-                    AMPLE
-                },
+                bath,
+                limit,
             );
         }
-        _ => panic!(
-            "raf census | soups | small | diagonal | food | pair OP ARG strict|full [bounded]"
+        _ => eprintln!(
+            "raf census | catalog [MAX] | eligible MAX [ROW_START ROW_END] | doubletons MAX < ELIGIBLE | codes MAX [ROW_START ROW_END] | table MAX [ROW_START ROW_END [STEPS]] | sweep MAX [THREADS [SHAPE_START SHAPE_END]] | pair OP ARG strict|full [ample|bounded|G0,G1,D,E [STEPS]] | food | small [STEPS] | core5 | diagonal [STEPS] | gamma2 | soups [STEPS]"
         ),
     }
 }
@@ -401,14 +436,17 @@ fn food_analysis(all: &[Package], food: &[usize], commute: bool, bath: Bath) {
     );
 }
 
-fn lookup(all: &[Package], a: usize, b: usize, commute: bool, bath: Bath) {
+fn lookup(all: &[Package], a: usize, b: usize, commute: bool, bath: Bath, limit: usize) {
     let mut working = bath;
     println!("op {a} {:?}\narg {b} {:?}", all[a], all[b]);
     match ScratchArena::with_capacity(128).collide_packages(
         &all[a],
         &all[b],
         &mut working,
-        config(commute),
+        ReduceConfig {
+            max_steps: limit,
+            ..config(commute)
+        },
     ) {
         Ok(o) => {
             println!(
@@ -473,72 +511,80 @@ fn flux(columns: &[[i64; 2]]) -> Vec<i64> {
     total
 }
 
+fn classify_pair(
+    a: usize,
+    b: usize,
+    edges: [Option<&Edge>; 4],
+    bath: Bath,
+    allow_byproducts: bool,
+) -> [bool; 4] {
+    let distinct = a != b;
+    let dimension = 1 + usize::from(distinct);
+    let mut columns = Vec::new();
+    let mut channels = Vec::new();
+    let mut made = [false; 2];
+    for ((x, y), edge) in [(a, a), (a, b), (b, a), (b, b)]
+        .into_iter()
+        .zip(edges)
+        .take(if distinct { 4 } else { 1 })
+    {
+        let Some(e) = edge.filter(|e| fits(e.peak, bath)) else {
+            continue;
+        };
+        let mut v = [0; 2];
+        for &p in &e.products {
+            if p != a && p != b {
+                if allow_byproducts {
+                    continue;
+                }
+                return [false; 4];
+            }
+            let k = usize::from(p != a);
+            made[k] = true;
+            v[k] += 1;
+        }
+        for p in [x, y] {
+            v[usize::from(p != a)] -= 1;
+        }
+        columns.push(v);
+        channels.push((x, y));
+    }
+    if !made[..dimension].iter().all(|&s| s) {
+        return [false; 4];
+    }
+    columns.extend([[-1, 0], [0, -1]]);
+    let t = flux(&columns);
+    let mut used = [false; 2];
+    for (i, &(x, y)) in channels.iter().enumerate() {
+        if t[i] > 0 {
+            used[usize::from(x != a)] = true;
+            used[usize::from(y != a)] = true;
+        }
+    }
+    let sustains = used[..dimension].iter().all(|&s| s);
+    let surplus = &t[channels.len()..channels.len() + dimension];
+    [
+        true,
+        sustains,
+        sustains && surplus.iter().any(|&x| x > 0),
+        sustains && surplus.iter().all(|&x| x > 0),
+    ]
+}
+
 fn small_cores(all: &[Package], table: &[Option<Edge>], bath: Bath) {
     let n = all.len();
     let mut counts = [[0usize; 4]; 2];
-    let mut example = false;
     for a in 0..n {
         for b in a..n {
-            let dim = usize::from(a != b);
-            let pairs = [(a, a), (a, b), (b, a), (b, b)];
-            let mut columns = Vec::new();
-            let mut channels = Vec::new();
-            let mut made = [false; 2];
-            let mut closed = true;
-            for &(x, y) in &pairs[..if a == b { 1 } else { 4 }] {
-                let Some(e) = &table[x * n + y] else {
-                    continue;
-                };
-                if !fits(e.peak, bath) {
-                    continue;
-                }
-                if e.products.iter().any(|&p| p != a && p != b) {
-                    closed = false;
-                    break;
-                }
-                let mut v = [0i64; 2];
-                for &p in &e.products {
-                    let i = usize::from(p != a);
-                    made[i] = true;
-                    v[i] += 1;
-                }
-                for p in [x, y] {
-                    v[usize::from(p != a)] -= 1;
-                }
-                columns.push(v);
-                channels.push((x, y));
-            }
-            if !closed || !made[..=dim].iter().all(|&p| p) {
-                continue;
-            }
-            counts[dim][0] += 1;
-            columns.extend([[-1, 0], [0, -1]]);
-            let t = flux(&columns);
-            let mut used = [false; 2];
-            for (i, &(x, y)) in channels.iter().enumerate() {
-                if t[i] > 0 {
-                    used[usize::from(x != a)] = true;
-                    used[usize::from(y != a)] = true;
-                }
-            }
-            if !used[..=dim].iter().all(|&p| p) {
-                continue;
-            }
-            counts[dim][1] += 1;
-            if t[channels.len()..].iter().any(|&x| x > 0) {
-                counts[dim][2] += 1;
-            }
-            if t[channels.len()..=channels.len() + dim]
-                .iter()
-                .all(|&x| x > 0)
-            {
-                counts[dim][3] += 1;
-            }
-            if !example {
-                println!(
-                    "flux witness species={a},{b} channels={channels:?} columns={columns:?} weights={t:?}"
-                );
-                example = true;
+            let score = classify_pair(
+                a,
+                b,
+                [a * n + a, a * n + b, b * n + a, b * n + b].map(|i| table[i].as_ref()),
+                bath,
+                false,
+            );
+            for (v, yes) in counts[usize::from(a != b)].iter_mut().zip(score) {
+                *v += usize::from(yes);
             }
         }
     }
@@ -548,92 +594,155 @@ fn small_cores(all: &[Package], table: &[Option<Edge>], bath: Bath) {
     );
 }
 
-// Vertices are physical populations of exactly two molecules. An edge consumes
-// both slots and installs both products. A directed cycle is therefore an
-// integer stoichiometric certificate, including every molecule it consumes.
-fn population_cycles(n: usize, table: &[Option<Edge>], bath: Bath) {
-    let vertex = |a: usize, b: usize| a.min(b) * n + a.max(b);
-    let mut forward = vec![Vec::new(); n * n];
-    let mut reverse = vec![Vec::new(); n * n];
-    for (i, e) in table.iter().enumerate() {
-        let Some(e) = e else { continue };
-        if !fits(e.peak, bath) || e.products.len() != 2 || e.products.iter().any(|&p| p >= n) {
-            continue;
-        }
-        let from = vertex(i / n, i % n);
-        let to = vertex(e.products[0], e.products[1]);
-        forward[from].push((to, i));
-        reverse[to].push(from);
-    }
-    let mut seen = vec![false; n * n];
-    let mut order = Vec::new();
-    for v in 0..n * n {
-        if seen[v] || forward[v].is_empty() {
-            continue;
-        }
-        let mut stack = vec![(v, false)];
-        while let Some((u, done)) = stack.pop() {
-            if done {
-                order.push(u);
-                continue;
+fn probe(
+    all: &[Package],
+    arena: &mut ScratchArena,
+    a: usize,
+    b: usize,
+    commute: bool,
+) -> Option<Edge> {
+    let mut bath = AMPLE;
+    let o = arena
+        .collide_packages(&all[a], &all[b], &mut bath, config(commute))
+        .ok()?;
+    Some(Edge {
+        products: o
+            .products
+            .iter()
+            .map(|p| index(all, p).unwrap_or(usize::MAX))
+            .collect(),
+        peak: o.peak_borrowed,
+    })
+}
+
+fn core5() {
+    let all = census(5, true);
+    let n = all.len();
+    for commute in [false, true] {
+        let mut arena = ScratchArena::with_capacity(128);
+        let diagonal: Vec<_> = (0..n)
+            .map(|i| probe(&all, &mut arena, i, i, commute))
+            .collect();
+        // A homocollision introducing another species forces that partner in
+        // every closed doubleton. Include the entire monomer-by-census slice.
+        let mut candidates = Vec::new();
+        for (b, h) in diagonal.iter().enumerate() {
+            for a in 0..4.min(b) {
+                candidates.push((a, b));
             }
-            if std::mem::replace(&mut seen[u], true) {
-                continue;
-            }
-            stack.push((u, true));
-            stack.extend(forward[u].iter().map(|&(w, _)| (w, false)));
-        }
-    }
-    seen.fill(false);
-    let mut same = 0;
-    let mut recurrent = Vec::new();
-    let mut witness = None;
-    for &v in order.iter().rev() {
-        if seen[v] {
-            continue;
-        }
-        let mut component = Vec::new();
-        let mut stack = vec![v];
-        while let Some(u) = stack.pop() {
-            if std::mem::replace(&mut seen[u], true) {
-                continue;
-            }
-            component.push(u);
-            stack.extend(&reverse[u]);
-        }
-        if component.len() > 1 {
-            recurrent.push(component.len());
-            if witness.is_none() {
-                let members: std::collections::HashSet<_> = component.iter().copied().collect();
-                let mut path = Vec::new();
-                let mut at = v;
-                let mut stops = HashMap::new();
-                loop {
-                    if let Some(start) = stops.insert(at, path.len()) {
-                        witness = Some(path[start..].to_vec());
-                        break;
+            if let Some(h) = h {
+                for &a in &h.products {
+                    if a != b && a < n {
+                        candidates.push((a.min(b), a.max(b)));
                     }
-                    let &(next, r) = forward[at]
-                        .iter()
-                        .find(|&&(w, _)| w != at && members.contains(&w))
-                        .unwrap();
-                    path.push((r / n, r % n, next / n, next % n));
-                    at = next;
                 }
             }
         }
-        for u in component {
-            same += forward[u].iter().filter(|&&(w, _)| w == u).count();
+        candidates.sort_unstable();
+        candidates.dedup();
+        let mut counts = [[[0u64; 4]; 2]; 2];
+        let mut witnesses = 0;
+        for &(a, b) in &candidates {
+            let ab = probe(&all, &mut arena, a, b, commute);
+            let ba = probe(&all, &mut arena, b, a, commute);
+            for (k, bath) in [AMPLE, BOUNDED].into_iter().enumerate() {
+                let score = classify_pair(
+                    a,
+                    b,
+                    [
+                        diagonal[a].as_ref(),
+                        ab.as_ref(),
+                        ba.as_ref(),
+                        diagonal[b].as_ref(),
+                    ],
+                    bath,
+                    false,
+                );
+                for (bin, hit) in counts[k][usize::from(a >= 4)].iter_mut().zip(score) {
+                    *bin += u64::from(hit);
+                }
+                if score[1] && witnesses < 4 {
+                    println!(
+                        "core5 witness {a} {b} rules={commute} bath={:?} flags={score:?}",
+                        bath.0
+                    );
+                    witnesses += 1;
+                }
+            }
         }
+        println!(
+            "core5 rules={commute} candidates={} monomer_pairs={} counts={counts:?}",
+            candidates.len(),
+            candidates.iter().filter(|(i, _)| *i < 4).count()
+        );
     }
-    recurrent.sort_unstable();
-    println!(
-        "population2 bath={:?} neutral_self_channels={same} nontrivial_component_sizes={recurrent:?} cycle={witness:?}",
-        bath.0
-    );
 }
 
-fn small_atlas() {
+// Find and verify an integer linear ranking on the entire species universe.
+// For a two-to-two channel let v = inputs - outputs. The update w += v on
+// w·v <= 0 is the integer perceptron. Only a verified certificate proves a
+// bound. The iteration budget keeps an unsuccessful search inconclusive.
+fn ranking(n: usize, table: &[Option<Edge>], bath: Bath) {
+    let edges: Vec<_> = table
+        .iter()
+        .enumerate()
+        .filter_map(|(i, e)| {
+            let e = e.as_ref()?;
+            fits(e.peak, bath).then_some((i / n, i % n, &e.products))
+        })
+        .collect();
+    let mut w = vec![0i64; n];
+    let mut updates = 0;
+    for _ in 0..2048 {
+        let before = updates;
+        for &(a, b, ps) in &edges {
+            let [p, q] = ps.as_slice() else {
+                continue;
+            };
+            if *p < n && *q < n && w[a] + w[b] <= w[*p] + w[*q] {
+                w[a] += 1;
+                w[b] += 1;
+                w[*p] -= 1;
+                w[*q] -= 1;
+                updates += 1;
+            }
+        }
+        if before != updates {
+            continue;
+        }
+        // A common shift preserves two-to-two inequalities. Make all weights
+        // positive and dominate every channel with fewer internal products.
+        let mut shift = 1 - w.iter().min().unwrap();
+        for &(a, b, ps) in &edges {
+            let inside: Vec<_> = ps.iter().copied().filter(|&p| p < n).collect();
+            if inside.len() < 2 {
+                shift = shift.max(1 + inside.iter().map(|&p| w[p]).sum::<i64>() - w[a] - w[b]);
+            }
+        }
+        for v in &mut w {
+            *v += shift;
+        }
+        let margin = edges
+            .iter()
+            .map(|&(a, b, ps)| {
+                w[a] + w[b] - ps.iter().filter(|&&p| p < n).map(|&p| w[p]).sum::<i64>()
+            })
+            .min()
+            .unwrap();
+        assert!(margin > 0 && w.iter().all(|&v| v > 0));
+        println!(
+            "integer potential updates={updates} range={:?}..={:?} min_drop={margin} checked={}",
+            w.iter().min().unwrap(),
+            w.iter().max().unwrap(),
+            edges.len()
+        );
+        return;
+    }
+    println!("integer potential search inconclusive after {updates} updates");
+}
+
+fn small_atlas(limit: usize) {
+    let ample = Bath([limit as u64 + 1; 4]);
     let all = census(3, true);
     for commute in [false, true] {
         let mut table = Vec::new();
@@ -643,16 +752,24 @@ fn small_atlas() {
         let mut first_package = false;
         for (a, x) in all.iter().enumerate() {
             for (b, y) in all.iter().enumerate() {
-                let mut working = AMPLE;
+                let mut working = ample;
                 let edge = arena
-                    .collide_packages(x, y, &mut working, config(commute))
+                    .collide_packages(
+                        x,
+                        y,
+                        &mut working,
+                        ReduceConfig {
+                            max_steps: limit,
+                            ..config(commute)
+                        },
+                    )
                     .ok()
                     .map(|o| {
                         let increase =
                             o.products.iter().map(open).sum::<usize>() > open(x) + open(y);
                         let more_pkgs = o.products.iter().filter(|p| open(p) > 0).count()
                             > usize::from(open(x) > 0) + usize::from(open(y) > 0);
-                        for (bin, bath) in metrics.iter_mut().zip([AMPLE, BOUNDED]) {
+                        for (bin, bath) in metrics.iter_mut().zip([ample, BOUNDED]) {
                             if fits(o.peak_borrowed, bath) {
                                 bin[0] += 1;
                                 bin[1] += u64::from(increase);
@@ -680,36 +797,10 @@ fn small_atlas() {
                 table.push(edge);
             }
         }
-        println!("atlas3 commute={commute} ample_bounded={metrics:?}");
-        for bath in [AMPLE, BOUNDED] {
+        println!("atlas3 steps={limit} commute={commute} ample_bounded={metrics:?}");
+        for bath in [ample, BOUNDED] {
             small_cores(&all, &table, bath);
-            population_cycles(all.len(), &table, bath);
-            let mut balanced: Vec<_> = table
-                .iter()
-                .enumerate()
-                .filter_map(|(i, e)| {
-                    let e = e.as_ref()?;
-                    (fits(e.peak, bath)
-                        && e.products.len() == 2
-                        && e.products.iter().all(|&p| p < all.len()))
-                    .then_some((i, e))
-                })
-                .collect();
-            let mut sizes = vec![balanced.len()];
-            loop {
-                let mut made = vec![false; all.len()];
-                for (_, e) in &balanced {
-                    for &p in &e.products {
-                        made[p] = true;
-                    }
-                }
-                balanced.retain(|(i, _)| made[i / all.len()] && made[i % all.len()]);
-                if sizes.last() == Some(&balanced.len()) {
-                    break;
-                }
-                sizes.push(balanced.len());
-            }
-            println!("internal two-product pruning {sizes:?}");
+            ranking(all.len(), &table, bath);
         }
     }
 }
@@ -1582,6 +1673,116 @@ mod atlas {
             }
         }
     }
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn signature(p: &Package) -> Vec<i32> {
+            fn walk(p: &Package, n: usize, seen: &mut HashMap<Port, i32>, out: &mut Vec<i32>) {
+                out.push(-1 - p.kinds[n].bath_idx().unwrap() as i32);
+                for s in 1..p.kinds[n].port_count() {
+                    let q = p.ports[n][s];
+                    if q.is_principal() {
+                        walk(p, q.node(), seen, out);
+                    } else {
+                        let next = seen.len() as i32;
+                        out.push(
+                            *seen
+                                .entry(q.min(Port::new(n as u32, s as u8)))
+                                .or_insert(next),
+                        );
+                    }
+                }
+            }
+            let mut out = Vec::new();
+            walk(p, p.root_target.node(), &mut HashMap::new(), &mut out);
+            out
+        }
+
+        #[test]
+        fn coloured_traces_match_normal_forms_and_working_capital() {
+            let all = census(5, true);
+            let mut draw = SplitMix64::new(917);
+            let mut arena = ScratchArena::with_capacity(128);
+            let mut cases = vec![(22, 426), (7, 296)];
+            cases.extend(
+                (0..1500).map(|_| (draw.next_usize(all.len()), draw.next_usize(all.len()))),
+            );
+            for (a, b) in cases {
+                let (x, y) = (&all[a], &all[b]);
+                let left = shapes(std::slice::from_ref(x)).pop().unwrap();
+                let right = shapes(std::slice::from_ref(y)).pop().unwrap();
+                let mut palette = [0; 12];
+                palette[ERA as usize] = 3;
+                for (base, p) in [(0, x), (5, y)] {
+                    for (i, k) in p.kinds.iter().enumerate() {
+                        palette[base + i] = k.bath_idx().unwrap() as u8;
+                    }
+                }
+                let mut net = Net::inputs(&left, &right);
+                let outcome = net.run(&painted(&palette)).unwrap();
+                for commute in [true, false] {
+                    let ledger =
+                        ledger_coloured(&net.events, &palette, |u, v| commute || u + v != 1);
+                    for bath in [AMPLE, BOUNDED, Bath([1, 0, 3, 0])] {
+                        let mut actual_bath = bath;
+                        let actual =
+                            arena.collide_packages(x, y, &mut actual_bath, config(commute));
+                        let want = outcome
+                            .as_ref()
+                            .zip(ledger)
+                            .filter(|(_, (_, peak))| (0..4).all(|i| peak[i] as u64 <= bath.0[i]));
+                        assert_eq!(
+                            actual.is_ok(),
+                            want.is_some(),
+                            "pair {a} {b} commute={commute} bath={bath}"
+                        );
+                        if let (Ok(o), Some((products, (mut d, peak)))) = (actual, want) {
+                            d[1] -= (products.len() - 1) as i32;
+                            assert_eq!(o.steps, net.steps);
+                            assert_eq!(o.peak_borrowed.0, std::array::from_fn(|i| peak[i] as u64));
+                            assert_eq!(
+                                actual_bath.0,
+                                std::array::from_fn(|i| (bath.0[i] as i64 - i64::from(d[i])) as u64)
+                            );
+                            let mut real: Vec<_> = o.products.iter().map(signature).collect();
+                            let mut predicted: Vec<_> = products
+                                .iter()
+                                .map(|p| expression(&net, p.root, &palette))
+                                .collect();
+                            real.sort();
+                            predicted.sort();
+                            assert_eq!(real, predicted);
+                        } else {
+                            assert_eq!(actual_bath, bath);
+                        }
+                    }
+                }
+            }
+        }
+        #[test]
+        fn colour_partitions_cover_all_three_cell_pairs() {
+            let all = census(3, true);
+            let groups = shapes(&all);
+            let mut solver = Solver::new();
+            let mut total = Tally::default();
+            for a in &groups {
+                for b in &groups {
+                    total.add(solver.block(a, b));
+                }
+            }
+            assert_eq!(total.pairs, 202500);
+            assert_eq!(
+                total.stats,
+                [
+                    [67068, 2432, 88, 0],
+                    [36361, 568, 0, 0],
+                    [131712, 13983, 1639, 0],
+                    [39229, 938, 22, 0]
+                ]
+            );
+        }
+    }
     pub(super) fn sweep(args: &[String]) {
         let n = args.first().map_or(5, |s| s.parse().unwrap());
         let threads = args.get(1).map_or(4, |s| s.parse().unwrap());
@@ -1638,6 +1839,8 @@ mod atlas {
 fn export(args: &[String]) {
     use std::io::{BufWriter, Write};
     let n = args.first().map_or(3, |s| s.parse().unwrap());
+    let limit = args.get(3).map_or(LIMIT, |s| s.parse().unwrap());
+    let ample = Bath([limit as u64 + 1; 4]);
     let all = census(n, true);
     let lo = args.get(1).map_or(0, |s| s.parse().unwrap());
     let hi = args.get(2).map_or(all.len(), |s| s.parse().unwrap());
@@ -1647,8 +1850,8 @@ fn export(args: &[String]) {
     let mut arena = ScratchArena::with_capacity(128);
     writeln!(
         out,
-        "# cells={n} rows={lo}..{hi} steps={LIMIT} bath={:?} bounded={:?}",
-        AMPLE.0, BOUNDED.0
+        "# cells={n} rows={lo}..{hi} steps={limit} bath={:?} bounded={:?}",
+        ample.0, BOUNDED.0
     )
     .unwrap();
     for (i, p) in all.iter().enumerate() {
@@ -1657,8 +1860,16 @@ fn export(args: &[String]) {
     for a in lo..hi {
         for (b, q) in all.iter().enumerate() {
             for commute in [false, true] {
-                let mut bath = AMPLE;
-                match arena.collide_packages(&all[a], q, &mut bath, config(commute)) {
+                let mut bath = ample;
+                match arena.collide_packages(
+                    &all[a],
+                    q,
+                    &mut bath,
+                    ReduceConfig {
+                        max_steps: limit,
+                        ..config(commute)
+                    },
+                ) {
                     Ok(o) => {
                         let mut products = Vec::new();
                         for p in o.products {
@@ -1687,4 +1898,192 @@ fn export(args: &[String]) {
         }
     }
     out.flush().unwrap();
+}
+
+/// One byte per ordered pair, argument varying fastest. A zero byte is elastic.
+/// Bits 0,1,2 denote full commit, strict commit and bounded availability of the
+/// full trace. Bits 3,4,5 count gains of open cells, open packages and molecules.
+fn codes(args: &[String]) {
+    use std::io::Write;
+    let n = args.first().map_or(5, |s| s.parse().unwrap());
+    let all = census(n, true);
+    let first = args.get(1).map_or(0, |s| s.parse().unwrap());
+    let end = args.get(2).map_or(all.len(), |s| s.parse().unwrap());
+    assert!(first < end && end <= all.len());
+    let open_input: Vec<_> = all.iter().map(open).collect();
+    let mut arena = ScratchArena::with_capacity(128);
+    let out = std::io::stdout();
+    let mut out = std::io::BufWriter::new(out.lock());
+    let mut row = vec![0u8; all.len()];
+    for a in first..end {
+        for (b, q) in all.iter().enumerate() {
+            let mut bath = AMPLE;
+            row[b] = if let Ok(o) = arena.collide_packages(&all[a], q, &mut bath, config(true)) {
+                let mut bath = AMPLE;
+                let strict = arena
+                    .collide_packages(&all[a], q, &mut bath, config(false))
+                    .is_ok();
+                let (mut cells, mut packages) = (0, 0);
+                for p in &o.products {
+                    let d = open(p);
+                    cells += d;
+                    packages += usize::from(d > 0);
+                }
+                1 | (u8::from(strict) << 1)
+                    | (u8::from(fits(o.peak_borrowed, BOUNDED)) << 2)
+                    | (u8::from(cells > open_input[a] + open_input[b]) << 3)
+                    | (u8::from(
+                        packages > usize::from(open_input[a] > 0) + usize::from(open_input[b] > 0),
+                    ) << 4)
+                    | (u8::from(o.products.len() > 2) << 5)
+            } else {
+                0
+            };
+        }
+        out.write_all(&row).unwrap();
+    }
+    out.flush().unwrap();
+}
+
+// Sparse incidence projection for the exhaustive two-species search. Keep a
+// channel whenever its products include at least two molecules of its inputs.
+fn eligible(args: &[String]) {
+    use std::io::Write;
+    let all = census(args.first().map_or(5, |s| s.parse().unwrap()), true);
+    let first = args.get(1).map_or(0, |s| s.parse().unwrap());
+    let end = args.get(2).map_or(all.len(), |s| s.parse().unwrap());
+    assert!(first < end && end <= all.len());
+    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+    let mut arena = ScratchArena::with_capacity(128);
+    for a in first..end {
+        for (b, q) in all.iter().enumerate() {
+            if a == b {
+                continue;
+            }
+            let mut bath = AMPLE;
+            let Ok(o) = arena.collide_packages(&all[a], q, &mut bath, config(true)) else {
+                continue;
+            };
+            if o.products.len() < 2 {
+                continue;
+            }
+            let x = o.products.iter().filter(|&p| p == &all[a]).count();
+            let y = o.products.iter().filter(|&p| p == q).count();
+            if x + y < 2 {
+                continue;
+            }
+            let class = if x > 0 && y > 0 {
+                3
+            } else if (x > 0) == (a < b) {
+                1
+            } else {
+                2
+            };
+            let key = (((a.min(b) as u64) << 18 | a.max(b) as u64) << 2) | class;
+            out.write_all(&key.to_le_bytes()).unwrap();
+        }
+    }
+    out.flush().unwrap();
+}
+
+// With no helpful homocollision, every nonnegative two-species flux must
+// either retain both inputs in one cross channel, or compensate a loss of A
+// by a second channel losing B. In the latter case each must return at least
+// two of its surviving input. Marks 1/2 retain the smaller/larger ID; mark
+// 3 retains both. Unioning the marks is an exact necessary-condition filter.
+fn doubletons(max: usize) {
+    use std::io::{BufRead, Read};
+    let all = census(max, true);
+    let n = all.len();
+    let pairs = n * (n - 1) / 2;
+    let mut marks = vec![0u8; pairs.div_ceil(4)];
+    let mark = |flags: &mut [u8], a: usize, b: usize, class: u8| {
+        let (lo, hi) = (a.min(b), a.max(b));
+        assert!(lo < hi && hi < n);
+        let at = hi * (hi - 1) / 2 + lo;
+        flags[at / 4] |= class << (2 * (at % 4));
+    };
+    let mut input = std::io::BufReader::new(std::io::stdin().lock());
+    let mut incidences = 0u64;
+    while !input.fill_buf().unwrap().is_empty() {
+        let mut bytes = [0; 8];
+        input.read_exact(&mut bytes).expect("truncated incidence");
+        let k = u64::from_le_bytes(bytes);
+        mark(
+            &mut marks,
+            (k >> 20) as usize,
+            ((k >> 2) & 0x3ffff) as usize,
+            (k & 3) as u8,
+        );
+        incidences += 1;
+    }
+    let mut arena = ScratchArena::with_capacity(128);
+    let diagonals = [false, true].map(|commute| {
+        (0..n)
+            .map(|i| probe(&all, &mut arena, i, i, commute))
+            .collect::<Vec<_>>()
+    });
+    for diag in &diagonals {
+        for (i, h) in diag.iter().enumerate() {
+            if let Some(h) = h {
+                for &j in &h.products {
+                    if i != j && j < n {
+                        mark(&mut marks, i, j, 3);
+                    }
+                }
+                if h.products.iter().filter(|&&k| k == i).count() >= 2 {
+                    for j in 0..n {
+                        if i != j {
+                            mark(&mut marks, i, j, 3);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut counts = [[[[0usize; 3]; 2]; 2]; 2];
+    let mut tested = 0;
+    let mut hi = 1usize;
+    for (i, &word) in marks.iter().enumerate() {
+        let mut both = word & (word >> 1) & 0x55;
+        while both != 0 {
+            let shift = both.trailing_zeros() as usize;
+            both &= both - 1;
+            let at = 4 * i + shift / 2;
+            while hi * (hi + 1) / 2 <= at {
+                hi += 1;
+            }
+            let lo = at - hi * (hi - 1) / 2;
+            tested += 1;
+            for (r, &commute) in [false, true].iter().enumerate() {
+                let ab = probe(&all, &mut arena, lo, hi, commute);
+                let ba = probe(&all, &mut arena, hi, lo, commute);
+                let edges = [
+                    diagonals[r][lo].as_ref(),
+                    ab.as_ref(),
+                    ba.as_ref(),
+                    diagonals[r][hi].as_ref(),
+                ];
+                for (b, bath) in [AMPLE, BOUNDED].into_iter().enumerate() {
+                    for (leak, &allow) in [false, true].iter().enumerate() {
+                        let score = classify_pair(lo, hi, edges, bath, allow);
+                        let bin = &mut counts[r][b][leak];
+                        if score[1] && bin[0] == 0 {
+                            println!(
+                                "witness {lo}+{hi} full={commute} bath={:?} byproducts={allow} edges={:?}",
+                                bath.0,
+                                edges.map(|e| e.map(|e| &e.products))
+                            );
+                        }
+                        for (x, &yes) in bin.iter_mut().zip(&score[1..]) {
+                            *x += usize::from(yes);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!(
+        "doubletons={pairs} sparse_orientations={incidences} probed={tested} counts={counts:?}"
+    );
 }
