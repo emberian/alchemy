@@ -24,11 +24,7 @@ impl Random {
             if x as u64 >= n.wrapping_neg() % n { return (x >> 64) as usize; }
         }
     }
-    fn pair(&mut self, n: usize) -> (usize, usize) {
-        let i = self.index(n);
-        let j = self.index(n - 1);
-        (i, j + usize::from(j >= i))
-    }
+
 }
 
 #[derive(Clone)]
@@ -283,5 +279,569 @@ mod proof_tests {
         let v=FigureVessel::new(&[a,b]).unwrap();
         let g=check_reverses(&v);
         assert!(g.water.contains(&2));
+    }
+}
+
+const KINDS: [CellKind;4] = [CellKind::Con0,CellKind::Con1,CellKind::Dup,CellKind::Era];
+fn port(id:u32,s:u8)->Port { Port::new(id,s) }
+
+/// Swap-delete gives a uniform draw in constant time. Indices carry no physical label.
+#[derive(Default,Clone)]
+struct Bag { ids:Vec<u32>, at:HashMap<u32,usize> }
+impl Bag {
+    fn insert(&mut self,id:u32) {
+        if let std::collections::hash_map::Entry::Vacant(e)=self.at.entry(id) {
+            e.insert(self.ids.len()); self.ids.push(id);
+        }
+    }
+    fn remove(&mut self,id:u32) {
+        if let Some(i)=self.at.remove(&id) {
+            self.ids.swap_remove(i);
+            if i<self.ids.len() { *self.at.get_mut(&self.ids[i]).unwrap()=i; }
+        }
+    }
+    fn n(&self)->f64 {self.ids.len() as f64}
+    fn one(&self, pick:&mut impl FnMut(usize)->usize)->u32 {self.ids[pick(self.ids.len())]}
+    fn pair(&self, pick:&mut impl FnMut(usize)->usize)->[u32;2] {
+        let i=pick(self.ids.len());
+        let j=pick(self.ids.len()-1);
+        [self.ids[i],self.ids[j+usize::from(j>=i)]]
+    }
+}
+
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum SoupRule {
+    Join(usize,bool), Split(usize,bool),
+    Anni(usize), Coanni(usize,usize), Eras(usize), Coeras(usize),
+    Void, Covoid, Comm(usize,usize), Uncomm(usize,usize), Charge(bool),
+}
+use SoupRule::*;
+
+#[derive(Clone,Copy)]
+pub struct SoupConditions {
+    /// Standard volume in units of a single binding volume.
+    pub volume:f64,
+    /// Free energy per incorporated skeleton cell, in units of T.
+    pub binding:f64,
+    /// Chemical potential drop / T of the activation reservoir. None disables fuel.
+    pub fuel:Option<f64>,
+    pub reversible:bool,
+}
+impl SoupConditions {
+    pub fn closed(volume:f64)->Self {Self{volume,binding:0.0,fuel:None,reversible:true}}
+}
+
+#[derive(Default)]
+struct Patch {
+    cut:Vec<Port>, links:Vec<(Port,Port)>,
+    consume:Vec<(u32,usize)>, refund:Vec<(u32,usize)>, drop_cap:Option<u32>,
+}
+
+/// Fixed, distinguishable skeletons have stable u32 IDs even while dissolved.
+/// Boundary caps represent anonymous open ends. A cap-cap edge is a bare open
+/// wire. Empty scalar loops have weight one, including in inverse embeddings.
+#[derive(Clone)]
+pub struct WholeSoupNet {
+    mass:usize,
+    kinds:Vec<CellKind>,
+    ports:Vec<[Port;3]>,
+    bath:[Bag;5], // last is activated Con0
+    caps:Bag, unused_caps:Vec<u32>,
+    erasers:Bag, wires:Bag,
+    // Separate indices allow one cell simultaneously to be in a cut and a square.
+    motifs:[Bag;36],
+}
+
+impl WholeSoupNet {
+    pub fn new(inventory:Bath)->Self {
+        assert!(inventory.total_cells()<1<<30);
+        let mass=inventory.total_cells() as usize;
+        let mut net=Self{mass,kinds:vec![CellKind::Free;mass],ports:vec![[Port::NONE;3];mass],
+            bath:Default::default(),caps:Bag::default(),unused_caps:vec![],erasers:Bag::default(),
+            wires:Bag::default(),motifs:std::array::from_fn(|_|Bag::default())};
+        let mut id=0;
+        for (k,&n) in inventory.0.iter().enumerate() {
+            for _ in 0..n {net.bath[k].insert(id); id+=1;}
+        }
+        net
+    }
+    pub fn live_cells(&self)->usize {self.mass-self.bath.iter().map(|b|b.ids.len()).sum::<usize>()}
+    pub fn free_ports(&self)->usize {self.caps.ids.len()}
+    fn cap(&mut self)->u32 {
+        let id=self.unused_caps.pop().unwrap_or_else(||{
+            let id=self.ports.len();
+            assert!(id<1<<30,"port arena exhausted");
+            self.ports.push([Port::NONE;3]); self.kinds.push(CellKind::Free); id as u32
+        });
+        self.kinds[id as usize]=CellKind::RootCap; self.caps.insert(id); id
+    }
+    fn take(&mut self,id:u32,k:usize) {
+        debug_assert!(self.bath[k].at.contains_key(&id));
+        self.bath[k].remove(id);
+        self.kinds[id as usize]=KINDS[if k==4 {0} else {k}];
+        if k==3 {self.erasers.insert(id);}
+    }
+    fn give(&mut self,id:u32,k:usize) {
+        self.kinds[id as usize]=CellKind::Free;
+        if k==3 {self.erasers.remove(id);}
+        self.bath[k].insert(id);
+    }
+    fn opp(&self,p:Port)->Port {self.ports[p.node()][p.slot()]}
+    fn wire(&mut self,p:Port,q:Port) {
+        debug_assert!(p!=q && self.opp(p)==Port::NONE && self.opp(q)==Port::NONE);
+        self.ports[p.node()][p.slot()]=q; self.ports[q.node()][q.slot()]=p;
+        self.wires.insert(p.min(q).0);
+    }
+    fn unwire(&mut self,p:Port) {
+        let q=self.opp(p);
+        if q!=Port::NONE {
+            self.wires.remove(p.min(q).0);
+            self.ports[p.node()][p.slot()]=Port::NONE; self.ports[q.node()][q.slot()]=Port::NONE;
+        }
+    }
+    /// Import a connected or disconnected full matching. External endpoints are
+    /// explicitly numbered here, so both ends of a bare wire can be imported.
+    pub fn seed(&mut self,kinds:&[CellKind],ends:usize,links:&[(Port,Port)])->Vec<u32> {
+        let mut ids=Vec::with_capacity(kinds.len()+ends);
+        let mut used=vec![[false;3];kinds.len()+ends];
+        let mut need=[0;4];
+        for &k in kinds {need[k.bath_idx().expect("seed requires combinators")]+=1;}
+        for (b,n) in self.bath.iter().zip(need) {assert!(b.ids.len()>=n);}
+        for &(p,q) in links {
+            for e in [p,q] {
+                let n=kinds.get(e.node()).unwrap_or(&CellKind::RootCap).port_count();
+                assert!(e.slot()<n && !used[e.node()][e.slot()],"invalid seed wire");
+                used[e.node()][e.slot()]=true;
+            }
+        }
+        for (i,u) in used.iter().enumerate() {
+            assert!(u[..kinds.get(i).unwrap_or(&CellKind::RootCap).port_count()].iter().all(|x|*x));
+        }
+        for &k in kinds {
+            let k=k.bath_idx().unwrap(); let id=*self.bath[k].ids.last().unwrap();
+            self.take(id,k); ids.push(id);
+        }
+        ids.extend((0..ends).map(|_|self.cap()));
+        let map=|p:Port|port(ids[p.node()],p.slot() as u8);
+        for &(p,q) in links {self.wire(map(p),map(q));}
+        for &id in &ids[..kinds.len()] {self.index_motifs(id,true);}
+        ids.truncate(kinds.len()); ids
+    }
+    pub fn seed_package(&mut self,pkg:&Package)->Vec<u32> {
+        let mut wires=Vec::new();
+        for (i,k) in pkg.kinds.iter().enumerate() {
+            for s in 0..k.port_count() {
+                let p=port(i as u32,s as u8); let q=pkg.ports[i][s];
+                if p<q {wires.push((p,q));}
+            }
+        }
+        self.seed(&pkg.kinds,1,&wires)
+    }
+    fn kind(&self,id:u32)->Option<usize> {self.kinds[id as usize].bath_idx()}
+    fn square(&self,a:u32)->Option<[u32;4]> {
+        let j=self.kind(a)?;
+        if j==3 {return None;}
+        let [_,x,y]=self.ports[a as usize];
+        if x.slot()!=1 || y.slot()!=1 || x==y {return None;}
+        let (b,d)=(x.node_u32(),y.node_u32());
+        let k=self.kind(b)?;
+        if j>=k || k==3 || self.kind(d)!=Some(k) {return None;}
+        let z=self.opp(port(b,2));
+        let c=z.node_u32();
+        if z.slot()==1 && c!=a && self.kind(c)==Some(j) && self.opp(port(c,2))==port(d,2) {
+            Some([a,c,b,d])
+        } else {None}
+    }
+    fn index_motifs(&mut self,id:u32,insert:bool) {
+        let Some(k)=self.kind(id) else {return};
+        let p=self.opp(port(id,0));
+        let mut keys=[None;3];
+        if p.is_principal() && let Some(l)=self.kind(p.node_u32())
+            && (k<l || (k==l && id<p.node_u32())) {keys[0]=Some(4*k+l);}
+        if k<2 {
+            let root=self.opp(port(id,if k==0 {2} else {0}));
+            if self.kinds[root.node()]==CellKind::RootCap {keys[1]=Some(16+k);}
+        }
+        if let Some([_,_,b,_])=self.square(id) {keys[2]=Some(20+4*k+self.kind(b).unwrap());}
+        for key in keys.into_iter().flatten() {
+            if insert {self.motifs[key].insert(id);} else {self.motifs[key].remove(id);}
+        }
+    }
+    // Appending all distance-two neighbors covers each possible square anchor.
+    fn neighborhood(&self,seeds:&[u32])->Vec<u32> {
+        let mut ids=seeds.to_vec();
+        for _ in 0..2 {
+            let n=ids.len();
+            for i in 0..n {
+                let id=ids[i];
+                let kind=self.kinds[id as usize];
+                for &p in &self.ports[id as usize][..kind.port_count()] {
+                    if p!=Port::NONE {ids.push(p.node_u32());}
+                }
+            }
+            ids.sort_unstable(); ids.dedup();
+        }
+        ids
+    }
+    fn apply(&mut self,patch:Patch) {
+        let mut ids=Vec::new();
+        for &p in &patch.cut {ids.extend([p.node_u32(),self.opp(p).node_u32()]);}
+        for &(p,q) in &patch.links {ids.extend([p.node_u32(),q.node_u32()]);}
+        ids.sort_unstable(); ids.dedup();
+        for id in self.neighborhood(&ids) {self.index_motifs(id,false);}
+        for p in patch.cut {self.unwire(p);}
+        for (id,k) in patch.refund {self.give(id,k);}
+        for (id,k) in patch.consume {self.take(id,k);}
+        if let Some(id)=patch.drop_cap {
+            self.caps.remove(id); self.kinds[id as usize]=CellKind::Free; self.unused_caps.push(id);
+        }
+        for (p,q) in patch.links {self.wire(p,q);}
+        // Unchanged anchors in the old neighborhood must also be indexed again.
+        // Edges outside the edited endpoints are unchanged, so their distance
+        // to the union of endpoints is unchanged.
+        for id in self.neighborhood(&ids) {self.index_motifs(id,true);}
+    }
+    /// Relocate an interface. Both ends may be moved, including two slots of
+    /// the same cell. Each internal interface wire is emitted exactly once.
+    fn transfer(&self,patch:&mut Patch,old:&[Port],new:&[Port]) {
+        for (i,&p) in old.iter().enumerate() {
+            let q=self.opp(p); patch.cut.push(p);
+            match old.iter().position(|&x|x==q) {
+                Some(j) if i<j=>patch.links.push((new[i],new[j])),
+                Some(_)=>(),
+                None=>patch.links.push((new[i],q)),
+            }
+        }
+    }
+    fn clocks(&self,cfg:SoupConditions,out:&mut Vec<(SoupRule,f64)>) {
+        out.clear();
+        let v=cfg.volume;
+        let b=|k:usize|self.bath[k].n();
+        let m=|k:usize|self.motifs[k].n();
+        let (f,w,e)=(self.caps.n(),self.wires.n(),self.erasers.n());
+        // Standard energies derive from a single state function, as do all
+        // powers of volume. Changing a rule independently may drive a cycle.
+        let mut add=|r,n:f64,delta:i32,enabled| {
+            if enabled && n>0.0 {
+                let rate=n*(-0.5*cfg.binding*delta as f64).exp();
+                assert!(rate.is_finite() && rate>0.0);
+                out.push((r,rate));
+            }
+        };
+        for k in 0..2 {
+            for star in [false,true] {
+                if star && (k!=0 || cfg.fuel.is_none()) {continue;}
+                add(Join(k,star),f*(f-1.0)*b(if star {4} else {k})/v.powi(2),1,k==0 || cfg.reversible);
+                add(Split(k,star),m(16+k),-1,k==1 || cfg.reversible);
+            }
+        }
+        for j in 0..3 {
+            add(Anni(j),m(4*j+j),-2,true);
+            let bath_pairs=b(j)*(b(j)-1.0)/2.0;
+            for (sites,count) in [3.0,12.0*w,4.0*w*(w-1.0)].into_iter().enumerate() {
+                add(Coanni(j,sites),bath_pairs*count/v.powi(3),2,cfg.reversible);
+            }
+            add(Eras(j),m(4*j+3)*b(3)/v,0,true);
+            add(Coeras(j),e*(e-1.0)*b(j)/v.powi(2),0,cfg.reversible);
+            for k in j+1..3 {
+                add(Comm(j,k),m(4*j+k)*b(j)*b(k)/v.powi(3),2,true);
+                add(Uncomm(j,k),m(20+4*j+k),-2,cfg.reversible);
+            }
+        }
+        add(Void,m(15),-2,true);
+        add(Covoid,b(3)*(b(3)-1.0)/(2.0*v),2,cfg.reversible);
+        if let Some(mu)=cfg.fuel {
+            add(Charge(true),b(0)*(mu/2.0).exp(),0,true);
+            add(Charge(false),b(4)*(-mu/2.0).exp(),0,true);
+        }
+    }
+    fn fire(&mut self,r:SoupRule,pick:&mut impl FnMut(usize)->usize) {
+        let mut patch=Patch::default();
+        let cut_pair=|j:usize,k:usize| {
+            let bag=&self.motifs[4*j+k];
+            bag
+        };
+        let aux=|a,b|[port(a,1),port(b,1),port(a,2),port(b,2)];
+        let principals=|x:[u32;4]|x.map(|id|port(id,0));
+        let square_edges=|[a,c,b,d]:[u32;4]|[(port(a,1),port(b,1)),(port(a,2),port(d,1)),
+                                     (port(c,1),port(b,2)),(port(c,2),port(d,2))];
+        match r {
+            Charge(up)=>{
+                let (from,to)=if up {(0,4)} else {(4,0)};
+                let id=self.bath[from].one(pick);
+                self.bath[from].remove(id); self.bath[to].insert(id); return;
+            }
+            Join(k,star)=>{
+                let bath=if star {4} else {k};
+                let id=self.bath[bath].one(pick);
+                let [c,d]=self.caps.pair(pick);
+                let (root,l,h)=if k==0 {(2,0,1)} else {(0,1,2)};
+                self.transfer(&mut patch,&[port(c,0),port(d,0)],&[port(id,l),port(id,h)]);
+                patch.links.push((port(id,root),port(c,0)));
+                patch.consume.push((id,bath)); patch.drop_cap=Some(d);
+            }
+            Split(k,star)=>{
+                let id=self.motifs[16+k].one(pick);
+                let (root,l,h)=if k==0 {(2,0,1)} else {(0,1,2)};
+                let c=self.opp(port(id,root));
+                let d=self.cap();
+                self.transfer(&mut patch,&[port(id,l),port(id,h)],&[c,port(d,0)]);
+                patch.cut.push(port(id,root)); patch.refund.push((id,if star {4} else {k}));
+            }
+            Anni(k)=>{
+                let a=cut_pair(k,k).one(pick); let b=self.opp(port(a,0)).node_u32();
+                let sockets=aux(a,b);
+                for (i,&p) in sockets.iter().enumerate() {
+                    patch.cut.push(p);
+                    let x=self.opp(p);
+                    if sockets.contains(&x) {continue;}
+                    let mut j=i^1;
+                    while let Some(t)=sockets.iter().position(|&s|s==self.opp(sockets[j])) {j=t^1;}
+                    if i<j {patch.links.push((x,self.opp(sockets[j])));}
+                }
+                patch.cut.push(port(a,0)); patch.refund.extend([(a,k),(b,k)]);
+            }
+            Coanni(k,sites)=>{
+                let mut cells=self.bath[k].pair(pick); cells.sort_unstable();
+                let [a,b]=cells;
+                let s=aux(a,b);
+                patch.consume.extend([(a,k),(b,k)]); patch.links.push((port(a,0),port(b,0)));
+                let oriented=|wire:u32,flip| {
+                    let p=Port(wire); let q=self.opp(p);
+                    if flip {(q,p)} else {(p,q)}
+                };
+                match sites {
+                    2=>{
+                        let wires=self.wires.pair(pick);
+                        for (i,w) in wires.into_iter().enumerate() {
+                            let (x,y)=oriented(w,pick(2)!=0);
+                            patch.cut.push(x); patch.links.extend([(s[2*i],x),(s[2*i+1],y)]);
+                        }
+                    }
+                    1=>{
+                        const PAIRS:[(usize,usize);6]=[(0,1),(0,2),(0,3),(1,2),(1,3),(2,3)];
+                        let (i,j)=PAIRS[pick(6)];
+                        let mut rest=(0..4).filter(|&l|l!=i && l!=j);
+                        let (x,y)=oriented(self.wires.one(pick),pick(2)!=0);
+                        patch.cut.push(x); patch.links.extend([(s[i],s[j]),(s[rest.next().unwrap()],x),(s[rest.next().unwrap()],y)]);
+                    }
+                    0=>{
+                        let j=1+pick(3);
+                        let mut rest=(1..4).filter(|&l|l!=j);
+                        patch.links.extend([(s[0],s[j]),(s[rest.next().unwrap()],s[rest.next().unwrap()])]);
+                    }
+                    _=>unreachable!(),
+                }
+            }
+            Void|Covoid=>{
+                if r==Void {
+                    let a=cut_pair(3,3).one(pick); let b=self.opp(port(a,0)).node_u32();
+                    patch.cut.push(port(a,0)); patch.refund.extend([(a,3),(b,3)]);
+                } else {
+                    let [a,b]=self.bath[3].pair(pick);
+                    patch.links.push((port(a,0),port(b,0))); patch.consume.extend([(a,3),(b,3)]);
+                }
+            }
+            Eras(k)|Coeras(k)=>{
+                if matches!(r,Eras(_)) {
+                    let a=cut_pair(k,3).one(pick); let e=self.opp(port(a,0)).node_u32();
+                    let d=self.bath[3].one(pick);
+                    self.transfer(&mut patch,&[port(a,1),port(a,2)],&[port(e,0),port(d,0)]);
+                    patch.cut.push(port(a,0)); patch.consume.push((d,3)); patch.refund.push((a,k));
+                } else {
+                    let [e,d]=self.erasers.pair(pick); let a=self.bath[k].one(pick);
+                    self.transfer(&mut patch,&[port(e,0),port(d,0)],&[port(a,1),port(a,2)]);
+                    patch.links.push((port(a,0),port(e,0))); patch.refund.push((d,3)); patch.consume.push((a,k));
+                }
+            }
+            Comm(j,k)|Uncomm(j,k)=>{
+                if matches!(r,Comm(..)) {
+                    let a=cut_pair(j,k).one(pick); let b=self.opp(port(a,0)).node_u32();
+                    let c=self.bath[j].one(pick); let d=self.bath[k].one(pick);
+                    self.transfer(&mut patch,&[port(a,1),port(a,2),port(b,1),port(b,2)],&principals([b,d,a,c]));
+                    patch.cut.push(port(a,0)); patch.links.extend(square_edges([a,c,b,d]));
+                    patch.consume.extend([(c,j),(d,k)]);
+                } else {
+                    let anchor=self.motifs[20+4*j+k].one(pick);
+                    let square=self.square(anchor).unwrap(); let [a,c,b,d]=square;
+                    self.transfer(&mut patch,&principals([b,d,a,c]),&[port(a,1),port(a,2),port(b,1),port(b,2)]);
+                    patch.cut.extend(square_edges(square).map(|(p,_)|p));
+                    patch.links.push((port(a,0),port(b,0))); patch.refund.extend([(c,j),(d,k)]);
+                }
+            }
+        }
+        self.apply(patch);
+    }
+    /// Direct Gillespie method. Only enabled embeddings enter the total hazard.
+    /// A starved cut stays in the graph and acquires a clock as soon as its
+    /// reservoir is replenished. None is an absorbing state.
+    pub fn step(&mut self,cfg:SoupConditions,rng:&mut Random)->Option<(f64,SoupRule)> {
+        let mut clocks=Vec::with_capacity(48);
+        self.clocks(cfg,&mut clocks);
+        let total:f64=clocks.iter().map(|e|e.1).sum();
+        if total==0.0 {return None;}
+        let dt = -rng.unit().ln()/total;
+        let mut x=rng.unit()*total;
+        let &(rule,_)=clocks.iter().find(|e|{x-=e.1;x<=0.0}).unwrap_or(clocks.last().unwrap());
+        self.fire(rule,&mut |n|rng.index(n));
+        Some((dt,rule))
+    }
+    /// (cell count, boundary count) for every component, including bare wires.
+    pub fn components(&self)->Vec<(usize,usize)> {
+        let mut seen=vec![false;self.kinds.len()];
+        let mut out=Vec::new(); let mut work=Vec::new();
+        for (i,&k) in self.kinds.iter().enumerate() {
+            if seen[i] || k==CellKind::Free {continue;}
+            seen[i]=true;work.push(i);
+            let (mut n,mut f)=(0,0);
+            while let Some(id)=work.pop() {
+                let k=self.kinds[id];
+                if k.is_comb() {n+=1;} else {f+=1;}
+                for &p in &self.ports[id][..k.port_count()] {
+                    if !seen[p.node()] {seen[p.node()]=true;work.push(p.node());}
+                }
+            }
+            out.push((n,f));
+        }
+        out
+    }
+    // Canonical only over anonymous boundary caps. Skeleton labels are physical
+    // microstate coordinates and the activated bath is part of this key.
+    fn state(&self)->Vec<u32> {
+        let mut key=vec![self.free_ports() as u32];
+        for i in 0..self.mass {
+            let k=self.kinds[i];
+            key.push(if self.bath[4].at.contains_key(&(i as u32)) {6} else {k as u32});
+            for &p in &self.ports[i][..k.port_count()] {
+                key.push(if p.node()>=self.mass {u32::MAX} else {p.0});
+            }
+        }
+        key
+    }
+}
+
+#[cfg(test)]
+mod soup_tests {
+    use super::*;
+    fn check_graph(g:&WholeSoupNet) {
+        let mut wires=0;
+        for (i,&k) in g.kinds.iter().enumerate() {
+            for (s,&q) in g.ports[i][..k.port_count()].iter().enumerate() {
+                let p=port(i as u32,s as u8);
+                assert_ne!(p,q); assert_eq!(g.opp(q),p);
+                if p<q {assert!(g.wires.at.contains_key(&p.0)); wires+=1;}
+            }
+            if i<g.mass {
+                let bath_count=g.bath.iter().filter(|b|b.at.contains_key(&(i as u32))).count();
+                assert_eq!(bath_count,usize::from(k==CellKind::Free));
+            }
+        }
+        assert_eq!(wires,g.wires.ids.len());
+        let mut rebuilt=g.clone();
+        rebuilt.motifs=std::array::from_fn(|_|Bag::default());
+        for i in 0..g.mass {rebuilt.index_motifs(i as u32,true);}
+        for (a,b) in rebuilt.motifs.iter().zip(&g.motifs) {
+            assert_eq!(a.ids.len(),b.ids.len());
+            assert!(a.ids.iter().all(|id|b.at.contains_key(id)));
+        }
+    }
+    /// Enumerate the very same mixed-radix choices used by the live sampler.
+    fn images(g:&WholeSoupNet,r:SoupRule,rate:f64)->HashMap<Vec<u32>,(WholeSoupNet,f64)> {
+        let mut digits=vec![]; let mut radices=vec![];
+        let mut out=HashMap::new();
+        loop {
+            let mut h=g.clone(); let mut pos=0;
+            h.fire(r,&mut |n|{
+                if digits.len()==pos {digits.push(0); radices.push(n);}
+                assert_eq!(radices[pos],n);
+                pos+=1; digits[pos-1]
+            });
+            check_graph(&h);
+            let hazard=rate/radices.iter().product::<usize>() as f64;
+            out.entry(h.state()).or_insert((h,0.0)).1+=hazard;
+            let Some(i)=(0..digits.len()).rev().find(|&i|digits[i]+1<radices[i]) else {break};
+            digits[i]+=1;
+            digits[i+1..].fill(0);
+        }
+        out
+    }
+    fn weight(g:&WholeSoupNet,v:f64)->f64 {
+        let d:usize=g.kinds[..g.mass].iter().map(|k|k.port_count()).sum();
+        let w=g.components().iter().filter(|&&(n,_)|n==0).count();
+        v.powi((g.free_ports() as i32-d as i32)/2)/(1..=w).map(|n|2.0*n as f64).product::<f64>()
+    }
+    fn inverse(a:SoupRule,b:SoupRule)->bool {
+        match (a,b) {
+            (Anni(j),Coanni(k,_))|(Coanni(j,_),Anni(k))|(Eras(j),Coeras(k))|(Coeras(j),Eras(k))=>j==k,
+            (Join(j,x),Split(k,y))|(Split(j,x),Join(k,y))=>j==k && x==y,
+            (Comm(i,j),Uncomm(k,l))|(Uncomm(i,j),Comm(k,l))=>i==k && j==l,
+            (Charge(x),Charge(y))=>x!=y,
+            (Void,Covoid)|(Covoid,Void)=>true,
+            _=>false,
+        }
+    }
+    fn assert_rule_balance(g:&WholeSoupNet,r:SoupRule) {
+        let mut cfg=SoupConditions::closed(4.0);
+        cfg.fuel=Some(0.0);
+        let mut clocks=vec![];
+        g.clocks(cfg,&mut clocks);
+        let rate=clocks.iter().find(|e|e.0==r).unwrap().1;
+        let original=g.state();
+        for (_, (h,q)) in images(g,r,rate) {
+            h.clocks(cfg,&mut clocks);
+            let mut back=0.0;
+            for &(s,hazard) in &clocks {
+                if inverse(r,s) && let Some((_,n))=images(&h,s,hazard).get(&original) {back+=n;}
+            }
+            assert_eq!(weight(g,4.0)*q,weight(&h,4.0)*back,"{r:?} edge");
+        }
+    }
+    #[test] fn annihilation_all_three_inverse_topologies_including_bare_wires() {
+        let mut g=WholeSoupNet::new(Bath([2,0,0,0]));
+        g.seed(&[],4,&[(port(0,0),port(1,0)),(port(2,0),port(3,0))]);
+        for sites in 0..=2 {assert_rule_balance(&g,Coanni(0,sites));}
+    }
+    #[test] fn local_balances_handles_aliases_caps_and_fuel() {
+        let mut g=WholeSoupNet::new(Bath([2,2,1,2]));
+        g.seed(&[],2,&[(port(0,0),port(1,0))]);
+        assert_rule_balance(&g,Join(0,false)); assert_rule_balance(&g,Join(1,false));
+        assert_rule_balance(&g,Charge(true));
+        g.fire(Charge(true),&mut |_|0);
+        assert_rule_balance(&g,Join(0,true));
+        assert_rule_balance(&g,Covoid);
+        g.fire(Covoid,&mut |_|0);
+        for k in 0..3 {assert_rule_balance(&g,Coeras(k));}
+        g.fire(Coeras(1),&mut |_|0);
+        assert_rule_balance(&g,Eras(1));
+        // One boundary wire lies wholly inside the old redex, another crosses it.
+        let mut g=WholeSoupNet::new(Bath([2,2,0,0]));
+        g.seed(&KINDS[..2],0,&[(port(0,0),port(1,0)),(port(0,1),port(1,2)),(port(0,2),port(1,1))]);
+        assert_rule_balance(&g,Comm(0,1));
+        g.fire(Comm(0,1),&mut |_|0); assert_rule_balance(&g,Uncomm(0,1));
+    }
+    #[test] fn starved_comm_waits_for_a_distant_refund() {
+        let mut g=WholeSoupNet::new(Bath([3,2,0,0]));
+        let cut=[(port(0,0),port(1,0)),(port(0,1),port(0,2)),(port(1,1),port(1,2))];
+        let pair=g.seed(&KINDS[..2],0,&cut);
+        g.seed(&[CellKind::Con0;2],0,&cut);
+        let mut clocks=vec![]; let cfg=SoupConditions::closed(1.0);
+        g.clocks(cfg,&mut clocks); assert!(!clocks.iter().any(|c|c.0==Comm(0,1)));
+        g.fire(Anni(0),&mut |_|0);
+        assert_eq!(g.opp(port(pair[0],0)),port(pair[1],0));
+        g.clocks(cfg,&mut clocks); assert!(clocks.iter().any(|c|c.0==Comm(0,1)));
+        g.fire(Comm(0,1),&mut |_|0); check_graph(&g);
+    }
+    #[test] fn every_edge_of_four_eraser_class_balances_exactly() {
+        let initial=WholeSoupNet::new(Bath([0,0,0,4]));
+        let mut seen=std::collections::HashSet::from([initial.state()]);
+        let mut stack=vec![initial];
+        while let Some(g)=stack.pop() {
+            let mut clocks=vec![]; g.clocks(SoupConditions::closed(4.0),&mut clocks);
+            for (r,q) in clocks {
+                assert_rule_balance(&g,r);
+                for (key,(h,_)) in images(&g,r,q) {if seen.insert(key) {stack.push(h);}}
+            }
+        }
+        assert_eq!(seen.len(),10); // empty + 6 single pairs + 3 perfect matchings
     }
 }
