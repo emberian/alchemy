@@ -1,29 +1,9 @@
 /-
 # Alchemy.Conservation
 
-Machine-checked proofs (pure Lean 4, zero external dependencies) of the three
-theorems in `notes/01-fontana-1995-and-conservation.md`:
-
-1. **Theorem 1 (Orthodox MLL Cut-Elimination / Fontana Rule A):**
-   Involutive De Morgan duality, non-self-duality (`f.dual ≠ f`), conservation of
-   signed formula charge `Q(ψ)` and multiplicative gate asymmetry `G_⊗ - G_⅋`,
-   and strict Lyapunov extinction (`openPorts` drops by 2 and structural size
-   `S = L_ax + G_⊗ + G_⅋` drops by `3 * leaves(ψ) - 2 ≥ 1` per cut).
-
-2. **Theorem 2 (Fontana's Figure 7 Esterification Rule / Rule B):**
-   Concrete leaf-bijection model of MLL proof-nets, exact verification of
-   Fontana's Figure 7 reaction (`Π₁ + Π₂ → Π'₁ + Π_η(β)`), conservation of
-   identity links and gates, proof that every η-identity molecule `Π_η(ψ)` is a
-   two-sided multiset no-op under Figure 7 cut, and proof of the **Water-Lock
-   Theorem**: at most `N` state-changing reactions can occur in a closed vessel
-   of `N` molecules.
-
-3. **Theorem 3 (Finite-Bath Interaction Combinators):**
-   The Reduced-Net Port-Cell Identity
-   `n_γ0 + n_γ1 + n_δ - n_ε = 2 * w_aa + F_aux - F_prin`,
-   exact 4-species mass conservation `(M_γ0, M_γ1, M_δ, M_ε)` across all twelve
-   microscopic rules and transactional rollbacks, and the exact bath ledger of
-   template duplication `Δ + M → M + M`.
+Standalone Lean 4 proofs for elementary MLL reduction, the Figure 7 leaf splice,
+its inverse with selected cut sites, and the finite-bath template ledger.
+The finite port arena and its four local rewrites are in PortGraph.lean.
 -/
 
 namespace Alchemy
@@ -270,49 +250,6 @@ theorem stepA_conserves_invariants {α : Type} [DecidableEq α]
   | axSplice _ _ _ _ _ _ _ _ => exact ⟨rfl, rfl⟩
   | axLoop _ _ _ _ _ _ _ _ => exact ⟨rfl, rfl⟩
 
-/-- Complete macro-reaction of Rule A on cut-formula `ψ`: consumes `ψ` and `ψ⊥`
-    from conclusions and annihilates `ℓ(ψ) + loopDrop` identity wires and `c(ψ)`
-    pairs of `(⊗, ⅋)` gates. -/
-inductive MacroReactionA {α : Type} : MllVessel α → MllVessel α → Prop where
-  | cutOn {v v' : MllVessel α} (ψ : MllFormula α) (loopDrop : Nat) :
-      v.conclusions.length = v'.conclusions.length + 2 →
-      v.cuts = [] → v'.cuts = [] →
-      v.axLinks = v'.axLinks + ψ.leaves + loopDrop →
-      v.tensorGates = v'.tensorGates + ψ.gates →
-      v.parGates = v'.parGates + ψ.gates →
-      MacroReactionA v v'
-
-/-- **Theorem 1b (Strict Lyapunov Decay of Closed MLL Vessels):**
-    Every complete Rule A reaction strictly drops open conclusions by 2 and
-    strictly drops total structural size `S` by at least `3 * ℓ(ψ) - 2 ≥ 1`. -/
-theorem macroReactionA_strict_decay {α : Type} {v v' : MllVessel α}
-    (h : MacroReactionA v v') :
-    v'.conclusions.length + 2 = v.conclusions.length ∧ v'.size + 1 ≤ v.size := by
-  cases h with
-  | cutOn ψ loopDrop hlen _ _ hax htg hpg =>
-    have hpos : 1 ≤ ψ.leaves := MllFormula.leaves_pos ψ
-    refine ⟨by omega, ?_⟩
-    simp only [size]
-    omega
-
-/-- Any chain of `k` complete Rule A reactions from `v₀` to `vₖ`. -/
-inductive MacroChainA {α : Type} : Nat → MllVessel α → MllVessel α → Prop where
-  | zero (v : MllVessel α) : MacroChainA 0 v v
-  | step {k : Nat} {v₀ v₁ v₂ : MllVessel α} :
-      MacroReactionA v₀ v₁ → MacroChainA k v₁ v₂ → MacroChainA (k + 1) v₀ v₂
-
-/-- **Theorem 1c (Finite Extinction Bound for Closed Rule A Vessels):**
-    A closed pure-MLL vessel starting at `v₀` admits at most `min(S(v₀), ⌊F(v₀)/2⌋)`
-    reactions in its entire history. -/
-theorem macroChainA_bound {α : Type} {k : Nat} {v₀ vₖ : MllVessel α}
-    (hc : MacroChainA k v₀ vₖ) :
-    2 * k ≤ v₀.conclusions.length ∧ k ≤ v₀.size := by
-  induction hc with
-  | zero _ => omega
-  | step hr _ ih =>
-    obtain ⟨hlen, hsz⟩ := macroReactionA_strict_decay hr
-    omega
-
 end MllVessel
 
 /-! ## 3. Theorem 2: Fontana's Figure 7 Rule (Rule B) and the Water-Lock Theorem -/
@@ -356,32 +293,75 @@ theorem etaIdentity_isEta {α : Type} [DecidableEq α] (ψ : MllFormula α) :
     (etaIdentity ψ).isEtaIdentity = true := by
   simp [isEtaIdentity, etaIdentity]
 
-/-- Fontana's Figure 7 splicing reaction on head sites `ψ` (of `m₁`) and `ψ⊥` (of `m₂`):
-    splices external links `u_k ↔ v_k` to form `Π'₁(⊢ Γ, Δ)` and re-links the detached
-    cut-trees `ψ` and `ψ⊥` into `Π_η(ψ)`. -/
-def fig7SpliceHead {α : Type} [DecidableEq α] (ψ : MllFormula α) (m₁ m₂ : ProofNetMol α) :
+variable {α : Type}
+
+abbrev Forest (α : Type) := List (MllFormula α)
+
+def width (f : Forest α) := (f.map MllFormula.leaves).sum
+def literals (f : Forest α) := f.flatMap MllFormula.leafList
+def dualLit (x : α × Bool) := (x.1, !x.2)
+
+@[simp] theorem width_append (a b : Forest α) : width (a ++ b) = width a + width b := by
+  simp [width, List.sum_append]
+@[simp] theorem width_cons (a : MllFormula α) (b : Forest α) :
+    width (a :: b) = a.leaves + width b := rfl
+@[simp] theorem width_nil : width ([] : Forest α) = 0 := rfl
+@[simp] theorem literals_length (a : Forest α) : (literals a).length = width a := by
+  induction a with
+  | nil => rfl
+  | cons f fs ih => simpa [literals, MllFormula.leafList_length] using congrArg (f.leaves + ·) ih
+
+/-- Read a partner at a natural index. Every use in the validity theorem is in bounds. -/
+def mate (m : ProofNetMol α) (i : Nat) := m.partner.getD i 0
+def lit (m : ProofNetMol α) (i : Nat) := (literals m.conclusions)[i]?
+
+/-- A perfect matching of complementary signed leaves. -/
+def WellFormed (m : ProofNetMol α) : Prop :=
+  m.partner.length = width m.conclusions ∧
+  ∀ i : Fin (width m.conclusions),
+    m.mate i < width m.conclusions ∧ m.mate (m.mate i) = i ∧
+    m.mate i ≠ i.val ∧ m.lit (m.mate i) = (m.lit i).map dualLit
+
+instance [DecidableEq α] (m : ProofNetMol α) : Decidable m.WellFormed := by
+  unfold WellFormed
+  infer_instance
+
+def head_exits (m : ProofNetMol α) (n : Nat) : Prop :=
+  ∀ i : Fin n, n ≤ m.mate i
+
+instance (m : ProofNetMol α) (n : Nat) : Decidable (head_exits m n) := by
+  unfold head_exits
+  infer_instance
+
+def tabulate (n : Nat) (f : Nat → Nat) := (List.range n).map f
+
+@[simp] theorem tabulate_length (n : Nat) (f : Nat → Nat) : (tabulate n f).length = n := by
+  simp [tabulate]
+@[simp] theorem tabulate_read (n : Nat) (f : Nat → Nat) {i : Nat} (hi : i < n) :
+    (tabulate n f).getD i 0 = f i := by
+  simp [List.getD_eq_getElem?_getD, tabulate, hi]
+
+/-- Read the old neighbour of a surviving leaf. If it hits cut position k,
+    follow the other head's k-th wire out into the opposite forest. -/
+def spliceMate (n g : Nat) (a b : Nat → Nat) (i : Nat) : Nat :=
+  if i < g then
+    let j := a (n + i)
+    if j < n then g + (b j - n) else j - n
+  else
+    let j := b (n + (i - g))
+    if j < n then a j - n else g + (j - n)
+
+def primary (n : Nat) (g d : Forest α) (a b : ProofNetMol α) : ProofNetMol α :=
+  ⟨g ++ d, tabulate (width g + width d) (spliceMate n (width g) a.mate b.mate)⟩
+
+/-- Figure 7 at the two selected heads. Check the boundary before indexing. -/
+def fig7SpliceHead [DecidableEq α] (ψ : MllFormula α) (a b : ProofNetMol α) :
     Option (ProofNetMol α × ProofNetMol α) :=
-  match m₁.conclusions, m₂.conclusions with
-  | c₁ :: gamma, c₂ :: delta =>
-    if (c₁ == ψ) && (c₂ == ψ.dual) then
-      let ℓ := ψ.leaves
-      let gLeaves := (gamma.map MllFormula.leaves).sum
-      let dLeaves := (delta.map MllFormula.leaves).sum
-      let cut1 := m₁.partner.take ℓ
-      let cut2 := m₂.partner.take ℓ
-      if cut1.length == ℓ && cut2.length == ℓ &&
-         cut1.all (· ≥ ℓ) && cut2.all (· ≥ ℓ) then
-        let rem1 := m₁.partner.drop ℓ
-        let rem2 := m₂.partner.drop ℓ
-        let newGamma := rem1.map fun p =>
-          if p < ℓ then (cut2.getD p 0 - ℓ) + gLeaves else p - ℓ
-        let newDelta := rem2.map fun q =>
-          if q < ℓ then (cut1.getD q 0 - ℓ) else (q - ℓ) + gLeaves
-        if newGamma.length == gLeaves && newDelta.length == dLeaves then
-          some ({ conclusions := gamma ++ delta, partner := newGamma ++ newDelta },
-                etaIdentity ψ)
-        else none
-      else none
+  match a.conclusions, b.conclusions with
+  | f :: g, h :: d =>
+    if f = ψ ∧ h = ψ.dual ∧ a.partner.length = ψ.leaves + width g ∧
+        b.partner.length = ψ.leaves + width d ∧ head_exits a ψ.leaves ∧ head_exits b ψ.leaves then
+      some (primary ψ.leaves g d a b, etaIdentity ψ)
     else none
   | _, _ => none
 
@@ -440,140 +420,330 @@ end Fig7Example
 
 /-! ### General Water-Lock Theorem for Fontana's Figure 7 Rule -/
 
-/-- Well-formedness of `m = ⊢ ψ⊥ :: delta` at its head port `ψ⊥`. -/
-structure ValidHeadDual {α : Type} (ψ : MllFormula α) (delta : List (MllFormula α))
-    (m : ProofNetMol α) : Prop where
-  concl_eq : m.conclusions = ψ.dual :: delta
-  len_eq : m.partner.length = ψ.leaves + (delta.map MllFormula.leaves).sum
-  in_bounds : ∀ i, (hi : i < m.partner.length) → m.partner[i] < m.partner.length
-  involutive : ∀ i, (hi : i < m.partner.length) →
-    m.partner[m.partner[i]]'(in_bounds i hi) = i
-  head_exits : ∀ k, (hk : k < ψ.leaves) →
-    ψ.leaves ≤ m.partner[k]'(by omega)
+-- FIG7 PROOFS
 
-/-- **Theorem 2a (η-Identity No-Op Lemma):**
-    For *any* valid molecule `m` proving `⊢ ψ⊥, Δ` whose `ψ⊥` leaves exit to `Δ`,
-    splicing `Π_η(ψ)` against `m` via Fontana's Figure 7 rule returns `(m, Π_η(ψ))`
-    literally unchanged! -/
-theorem fig7_eta_left_noop {α : Type} [DecidableEq α] (ψ : MllFormula α)
-    (delta : List (MllFormula α)) (m : ProofNetMol α)
-    (hv : ValidHeadDual ψ delta m) :
-    fig7SpliceHead ψ (etaIdentity ψ) m = some (m, etaIdentity ψ) := by
-  rcases hv with ⟨hconcl, hlen, hbounds, hinv, hexits⟩
-  cases m with
-  | mk mConcl mPartner =>
-    simp only at hconcl hlen hbounds hinv hexits
-    subst hconcl
-    unfold fig7SpliceHead etaIdentity
-    simp only [beq_self_eq_true, Bool.and_self, ↓reduceIte]
-    have hdual_leaves : ψ.dual.leaves = ψ.leaves := MllFormula.dual_leaves ψ
-    have htake1 : (((List.range ψ.leaves).map (· + ψ.leaves)) ++ ((List.range ψ.leaves).map (· + 0))).take ψ.leaves =
-        (List.range ψ.leaves).map (· + ψ.leaves) := by
-      rw [List.take_append_of_le_length (by simp)]
-      exact List.take_of_length_le (by simp)
-    have hdrop1 : (((List.range ψ.leaves).map (· + ψ.leaves)) ++ ((List.range ψ.leaves).map (· + 0))).drop ψ.leaves =
-        (List.range ψ.leaves).map (· + 0) := by
-      rw [List.drop_append_of_le_length (by simp)]
-      simp
-    have hall1 : (((List.range ψ.leaves).map (· + ψ.leaves)).all (fun x => decide (x ≥ ψ.leaves))) = true := by
-      rw [List.all_eq_true]
-      intro x hx
-      rw [List.mem_map] at hx
-      rcases hx with ⟨k, _, rfl⟩
-      simp
-    have htake2_len : (mPartner.take ψ.leaves).length = ψ.leaves := by
-      simp [List.length_take]; omega
-    have hall2 : ((mPartner.take ψ.leaves).all (fun x => decide (x ≥ ψ.leaves))) = true := by
-      rw [List.all_eq_true]
-      intro x hx
-      have ⟨k, hk_lt, hk_eq⟩ := List.mem_iff_getElem.mp hx
-      rw [List.getElem_take] at hk_eq
-      subst hk_eq
-      rw [htake2_len] at hk_lt
-      simp only [ge_iff_le, decide_eq_true_eq]
-      exact hexits k hk_lt
-    have hdrop2_len : (mPartner.drop ψ.leaves).length = (delta.map MllFormula.leaves).sum := by
-      simp [List.length_drop, hlen]
-    have hgLeaves : ([ψ.dual].map MllFormula.leaves).sum = ψ.leaves := by
-      simp [hdual_leaves]
-    simp only [htake1, hdrop1, hall1, htake2_len, hall2, hdrop2_len, hgLeaves,
-      List.length_map, List.length_range, beq_self_eq_true, Bool.and_self, ↓reduceIte]
-    simp only [Option.some.injEq, Prod.mk.injEq, ProofNetMol.mk.injEq, List.singleton_append, true_and, and_true]
-    apply List.ext_getElem
-    · simp [hlen]
-    · intro i hi1 hi2
-      rw [List.length_append] at hi1
-      simp only [List.length_map, List.length_range, hdrop2_len] at hi1
-      by_cases hi : i < ψ.leaves
-      · rw [List.getElem_append_left (by simp [hi])]
-        simp only [List.getElem_map, List.getElem_range, Nat.add_zero, hi, ↓reduceIte]
-        have hgetD : (mPartner.take ψ.leaves).getD i 0 = mPartner[i]'(by omega) := by
-          rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp [htake2_len, hi])]
-          simp
-        rw [hgetD]
-        have hex := hexits i hi
-        omega
-      · have hi_ge : ψ.leaves ≤ i := Nat.le_of_not_lt hi
-        rw [List.getElem_append_right (by simp [hi_ge])]
-        simp only [List.length_map, List.length_range, List.getElem_map, List.getElem_drop]
-        have hp_eq : mPartner[i]'(by omega) = mPartner[ψ.leaves + (i - ψ.leaves)]'(by omega) := by
-          congr 1; omega
-        rw [← hp_eq]
-        by_cases hp : mPartner[i]'(by omega) < ψ.leaves
-        · simp only [hp, ↓reduceIte]
-          have hcut1 : ((List.range ψ.leaves).map (· + ψ.leaves)).getD (mPartner[i]'(by omega)) 0 =
-              (mPartner[i]'(by omega)) + ψ.leaves := by
-            rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp [hp])]
-            simp
-          rw [hcut1]
-          omega
-        · simp only [hp, ↓reduceIte]
-          omega
+structure Site (f : MllFormula α) (g : Forest α) (a : ProofNetMol α) : Prop where
+  wf : WellFormed a
+  head : a.conclusions = f :: g
+  exits : head_exits a f.leaves
 
-/-- Vessel-level state-changing Figure 7 transition on an `N`-molecule flask. -/
-inductive StateChangingFig7 {α : Type} [DecidableEq α] :
-    List (ProofNetMol α) → List (ProofNetMol α) → Prop where
-  | react (rest : List (ProofNetMol α)) (m₁ m₂ p₁ : ProofNetMol α) (ψ : MllFormula α) :
-      m₁.isEtaIdentity = false →
-      m₂.isEtaIdentity = false →
-      StateChangingFig7 (m₁ :: m₂ :: rest) (p₁ :: etaIdentity ψ :: rest)
+theorem Site.size {f : MllFormula α} {g : Forest α} {a : ProofNetMol α}
+    (s : Site f g a) : a.partner.length = f.leaves + width g := by
+  rw [s.wf.1, s.head, width_cons]
 
-def etaCount {α : Type} [DecidableEq α] (flask : List (ProofNetMol α)) : Nat :=
-  flask.countP ProofNetMol.isEtaIdentity
+theorem Site.edge {f : MllFormula α} {g : Forest α} {a : ProofNetMol α}
+    (s : Site f g a) {i : Nat} (hi : i < f.leaves + width g) :
+    a.mate i < f.leaves + width g ∧ a.mate (a.mate i) = i ∧ a.mate i ≠ i ∧
+    a.lit (a.mate i) = (a.lit i).map dualLit := by
+  simpa only [s.head, width_cons] using s.wf.2 ⟨i, by simpa [s.head] using hi⟩
 
-/-- **Theorem 2b (Strict Monotonicity of Water Accumulation):**
-    Every non-trivial Figure 7 reaction preserves molecule count `N` and strictly
-    increases `etaCount` by at least 1. -/
-theorem fig7_water_strict_inc {α : Type} [DecidableEq α]
-    {v v' : List (ProofNetMol α)} (h : StateChangingFig7 v v') :
-    v'.length = v.length ∧ etaCount v + 1 ≤ etaCount v' := by
-  cases h with
-  | react rest m₁ m₂ p₁ ψ hm₁ hm₂ =>
-    refine ⟨rfl, ?_⟩
-    simp [etaCount, List.countP_cons, hm₁, hm₂, etaIdentity_isEta]
+theorem Site.fire [DecidableEq α] {f : MllFormula α} {g d : Forest α} {a b : ProofNetMol α}
+    (s : Site f g a) (t : Site f.dual d b) :
+    fig7SpliceHead f a b = some (primary f.leaves g d a b, etaIdentity f) := by
+  have he := t.exits
+  have hl := t.size
+  rw [MllFormula.dual_leaves] at he hl
+  simp [fig7SpliceHead, s.head, t.head, s.size, hl, s.exits, he]
 
-theorem etaCount_le_length {α : Type} [DecidableEq α] (v : List (ProofNetMol α)) :
-    etaCount v ≤ v.length :=
-  List.countP_le_length
+theorem Site.headLit {f : MllFormula α} {g : Forest α} {a : ProofNetMol α}
+    (s : Site f g a) {i : Nat} (hi : i < f.leaves) :
+    a.lit i = f.leafList[i]? := by
+  simp [lit, s.head, literals, List.getElem?_append_left, MllFormula.leafList_length, hi]
 
-inductive Fig7Chain {α : Type} [DecidableEq α] :
-    Nat → List (ProofNetMol α) → List (ProofNetMol α) → Prop where
-  | zero (v : List (ProofNetMol α)) : Fig7Chain 0 v v
-  | step {k : Nat} {v₀ v₁ v₂ : List (ProofNetMol α)} :
-      StateChangingFig7 v₀ v₁ → Fig7Chain k v₁ v₂ → Fig7Chain (k + 1) v₀ v₂
+theorem Site.tailLit {f : MllFormula α} {g : Forest α} {a : ProofNetMol α}
+    (s : Site f g a) (i : Nat) :
+    a.lit (f.leaves + i) = (literals g)[i]? := by
+  simp [lit, s.head, literals, List.getElem?_append_right, MllFormula.leafList_length]
 
-/-- **Theorem 2c (Water-Lock Bound):**
-    In a closed vessel of `N` molecules under Fontana's Figure 7 rule, at most
-    `N - etaCount(v₀) ≤ N` state-changing reactions can EVER occur. -/
-theorem fig7_water_lock_bound {α : Type} [DecidableEq α]
-    {k : Nat} {v₀ vₖ : List (ProofNetMol α)} (hc : Fig7Chain k v₀ vₖ) :
-    vₖ.length = v₀.length ∧ k + etaCount v₀ ≤ v₀.length := by
-  induction hc with
-  | zero v => exact ⟨rfl, by simpa using etaCount_le_length v⟩
-  | step hr _ ih =>
-    obtain ⟨hlen1, heta1⟩ := fig7_water_strict_inc hr
-    obtain ⟨hlen2, hbound⟩ := ih
-    exact ⟨by omega, by omega⟩
+theorem primary_left {n : Nat} {g d : Forest α} {a b : ProofNetMol α} {i : Nat}
+    (hi : i < width g) :
+    (primary n g d a b).mate i =
+      if a.mate (n+i) < n then width g + (b.mate (a.mate (n+i)) - n)
+      else a.mate (n+i) - n := by
+  change (tabulate _ _).getD i 0 = _
+  rw [tabulate_read _ _ (by omega : i < width g + width d)]
+  simp [spliceMate, hi]
+
+theorem primary_right {n : Nat} {g d : Forest α} {a b : ProofNetMol α} {i : Nat}
+    (hi : i < width d) :
+    (primary n g d a b).mate (width g + i) =
+      if b.mate (n+i) < n then a.mate (b.mate (n+i)) - n
+      else width g + (b.mate (n+i) - n) := by
+  change (tabulate _ _).getD (width g+i) 0 = _
+  rw [tabulate_read _ _ (by omega : width g+i < width g + width d)]
+  simp [spliceMate, show ¬ width g + i < width g by omega]
+
+private theorem lit_no_fixed (x : α × Bool) : dualLit x ≠ x := by
+  rcases x with ⟨x, b⟩
+  cases b <;> simp [dualLit]
+
+private theorem wf_of_edges {m : ProofNetMol α} (hl : m.partner.length = width m.conclusions)
+    (h : ∀ i, i < width m.conclusions → m.mate i < width m.conclusions ∧
+      m.mate (m.mate i) = i ∧ m.lit (m.mate i) = (m.lit i).map dualLit) : m.WellFormed := by
+  refine ⟨hl, fun ⟨i, hi⟩ => ?_⟩
+  obtain ⟨hb, hinv, hd⟩ := h i hi
+  refine ⟨hb, hinv, ?_, hd⟩
+  intro he
+  rw [he] at hd
+  have hlt : i < (literals m.conclusions).length := by simpa using hi
+  simp [lit, List.getElem?_eq_getElem hlt] at hd
+  exact lit_no_fixed _ hd.symm
+
+@[simp] private theorem dualLit_twice (x : Option (α × Bool)) :
+    (x.map dualLit).map dualLit = x := by
+  cases x with
+  | none => rfl
+  | some v => cases v with | mk a b => cases b <;> rfl
+
+theorem primary_wellFormed {f : MllFormula α} {g d : Forest α} {a b : ProofNetMol α}
+    (s : Site f g a) (t : Site f.dual d b) : (primary f.leaves g d a b).WellFormed := by
+  let n := f.leaves
+  let p := primary n g d a b
+  have ae := @s.edge
+  have be := @t.edge
+  have bx := t.exits
+  have bt := t.tailLit
+  rw [MllFormula.dual_leaves] at be bx bt
+  have lapp : literals (g++d) = literals g ++ literals d := List.flatMap_append ..
+  have leftLit {i : Nat} (hi : i < width g) : p.lit i = a.lit (n+i) := by
+    rw [s.tailLit]; simp [p, primary, lit, lapp, List.getElem?_append_left, hi]
+  have rightLit (i : Nat) : p.lit (width g+i) = b.lit (n+i) := by
+    rw [bt]; simp [p, primary, lit, lapp, List.getElem?_append_right]
+  have heads {k : Nat} (hk : k < n) : b.lit k = (a.lit k).map dualLit := by
+    rw [s.headLit hk, t.headLit (by simpa [MllFormula.dual_leaves] using hk)]
+    rw [MllFormula.leafList_dual, List.getElem?_map]; rfl
+  -- A cross-boundary edge joins the two old neighbours of the same cut leaf.
+  have cross {k i j : Nat} (hk : k < n) (hi : i < width g) (hj : j < width d)
+      (ha : a.mate k = n+i) (hb : b.mate k = n+j) :
+      p.mate i = width g+j ∧ p.mate (width g+j) = i ∧
+      p.lit (width g+j) = (p.lit i).map dualLit := by
+    obtain ⟨_, hai, _, hal⟩ := ae (i := k) (by omega)
+    obtain ⟨_, hbi, _, hbl⟩ := be (i := k) (by omega)
+    rw [ha] at hai hal
+    rw [hb] at hbi hbl
+    refine ⟨?_, ?_, ?_⟩
+    · simp [p, primary_left hi, hai, hk, hb]
+    · simp [p, primary_right hj, hbi, hk, ha]
+    · rw [rightLit, leftLit hi, hbl, hal, heads hk]
+  apply wf_of_edges (by simp [primary])
+  change ∀ i, i < width (g ++ d) → p.mate i < width (g ++ d) ∧ _
+  simp only [width_append]
+  intro u hu
+  by_cases hi : u < width g
+  · let k := a.mate (n+u)
+    obtain ⟨kb, inv, _, pol⟩ := ae (i := n+u) (by omega)
+    change a.mate k = n+u at inv
+    by_cases hk : k < n
+    · have exitB := bx ⟨k,hk⟩
+      have boundB := (be (i := k) (by omega)).1
+      let j := b.mate k - n
+      have hb : b.mate k = n+j := by dsimp [j]; change n ≤ b.mate k at exitB; omega
+      obtain ⟨hp,hq,hd⟩ := cross hk hi (j := j) (by omega) inv hb
+      rw [hp]; exact ⟨by omega,hq,hd⟩
+    · let j := k-n
+      have ek : k = n+j := by dsimp [j]; omega
+      have hj : j < width g := by change k < n + width g at kb; omega
+      have hp : p.mate u = j := by simp [p, primary_left hi, ← show k = a.mate (n+u) from rfl, hk, j]
+      rw [hp]
+      refine ⟨by omega, ?_, ?_⟩
+      · rw [primary_left hj, ← ek, inv]; split <;> omega
+      · rw [leftLit hj, leftLit hi, ← ek]; exact pol
+  · let i := u-width g
+    have eu : u = width g+i := by dsimp [i]; omega
+    have hi' : i < width d := by omega
+    rw [eu]
+    let k := b.mate (n+i)
+    obtain ⟨kb, inv, _, pol⟩ := be (i := n+i) (by omega)
+    change b.mate k = n+i at inv
+    by_cases hk : k < n
+    · have exitA := s.exits ⟨k,hk⟩
+      have boundA := (ae (i := k) (by omega)).1
+      let j := a.mate k - n
+      have ha : a.mate k = n+j := by dsimp [j]; change n ≤ a.mate k at exitA; omega
+      obtain ⟨hp,hq,hd⟩ := cross hk (i := j) (by omega) hi' ha inv
+      rw [hq]
+      refine ⟨by omega,hp,?_⟩
+      change p.lit j = (p.lit (width g+i)).map dualLit
+      rw [hd, dualLit_twice]
+    · let j := k-n
+      have ek : k = n+j := by dsimp [j]; omega
+      have hj : j < width d := by change k < n + width d at kb; omega
+      have hp : p.mate (width g+i) = width g+j := by
+        simp [p, primary_right hi', ← show k = b.mate (n+i) from rfl, hk, j]
+      rw [hp]
+      refine ⟨by omega, ?_, ?_⟩
+      · rw [primary_right hj, ← ek, inv]; split <;> omega
+      · rw [rightLit, rightLit, ← ek]; exact pol
+
+private theorem table_ext {a b : ProofNetMol α} (hc : a.conclusions = b.conclusions)
+    (hl : a.partner.length = b.partner.length)
+    (hm : ∀ i, i < a.partner.length → a.mate i = b.mate i) : a = b := by
+  have eq : a.partner = b.partner := by
+    apply List.ext_getElem hl
+    intro i hi hj
+    simpa [mate, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi,
+      List.getElem?_eq_getElem hj] using hm i hi
+  cases a; cases b; simp_all
+
+@[simp] theorem eta_size (f : MllFormula α) :
+    (etaIdentity f).partner.length = f.leaves + f.leaves := by simp [etaIdentity]
+
+theorem eta_head (f : MllFormula α) {i : Nat} (hi : i < f.leaves) :
+    (etaIdentity f).mate i = f.leaves+i := by
+  simp [mate, etaIdentity, List.getElem?_append_left, hi, Nat.add_comm]
+theorem eta_tail (f : MllFormula α) {i : Nat} (hi : i < f.leaves) :
+    (etaIdentity f).mate (f.leaves+i) = i := by
+  simp [mate, etaIdentity, hi]
+
+theorem eta_site (f : MllFormula α) : Site f [f.dual] (etaIdentity f) := by
+  have hf : width (etaIdentity f).conclusions = f.leaves + f.leaves := by
+    simp [etaIdentity, MllFormula.dual_leaves]
+  have hl {i : Nat} (hi : i < f.leaves) :
+      (etaIdentity f).lit (f.leaves+i) = ((etaIdentity f).lit i).map dualLit := by
+    have hil : i < f.leafList.length := by simpa [MllFormula.leafList_length] using hi
+    simp only [lit, etaIdentity, literals, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+    rw [List.getElem?_append_left hil, List.getElem?_append_right (by rw [MllFormula.leafList_length]; omega)]
+    simp only [MllFormula.leafList_length, Nat.add_sub_cancel_left, MllFormula.leafList_dual,
+      List.getElem?_map]
+    rfl
+  refine ⟨wf_of_edges (by rw [hf, eta_size]) ?_, rfl, fun i => by rw [eta_head f i.isLt]; omega⟩
+  rw [hf]
+  intro i hi
+  by_cases h : i < f.leaves
+  · rw [eta_head f h, eta_tail f h]; exact ⟨by omega,rfl,hl h⟩
+  · let j := i-f.leaves
+    have hj : j < f.leaves := by dsimp [j]; omega
+    have e : i = f.leaves+j := by dsimp [j]; omega
+    rw [e, eta_tail f hj, eta_head f hj, hl hj, dualLit_twice]
+    exact ⟨by omega,rfl,rfl⟩
+
+/-- Rotate the two consecutive blocks x,y. Coordinates in the old first block
+    move after the second. Exchanging x and y gives the inverse renumbering. -/
+def shift (x y i : Nat) := if i < x then y+i else i-x
+
+theorem shift_lt {x y i : Nat} (hi : i < x+y) : shift x y i < y+x := by
+  unfold shift; split <;> omega
+theorem unshift {x y i : Nat} (hi : i < x+y) : shift y x (shift x y i) = i := by
+  unfold shift; split <;> split <;> omega
+
+def rotate (g d : Forest α) (a : ProofNetMol α) : ProofNetMol α :=
+  ⟨d++g, tabulate (width d + width g) fun i =>
+    shift (width g) (width d) (a.mate (shift (width d) (width g) i))⟩
+
+theorem rotate_mate {g d : Forest α} {a : ProofNetMol α} {i : Nat}
+    (hi : i < width g + width d) :
+    (rotate g d a).mate (shift (width g) (width d) i) =
+    shift (width g) (width d) (a.mate i) := by
+  change (tabulate _ _).getD _ 0 = _
+  rw [tabulate_read _ _ (shift_lt hi), unshift hi]
+
+private theorem rotate_eta (f : MllFormula α) :
+    rotate [f] [f.dual] (etaIdentity f) = etaIdentity f.dual := by
+  apply table_ext (by simp [rotate, etaIdentity, MllFormula.dual_involutive])
+    (by simp [rotate, MllFormula.dual_leaves])
+  intro i hi
+  simp only [rotate, tabulate_length, width_cons, width_nil, Nat.add_zero,
+    MllFormula.dual_leaves] at hi
+  change (tabulate _ _).getD i 0 = _
+  rw [tabulate_read _ _ (by simpa [MllFormula.dual_leaves] using hi)]
+  simp only [width_cons, width_nil, Nat.add_zero, MllFormula.dual_leaves]
+  by_cases h : i < f.leaves
+  · simp only [shift, h, ite_true, eta_tail f h, eta_head f.dual (by simpa [MllFormula.dual_leaves] using h),
+      MllFormula.dual_leaves]
+  · let j := i-f.leaves
+    have hj : j < f.leaves := by dsimp [j]; omega
+    have e : i = f.leaves+j := by dsimp [j]; omega
+    have ht := eta_tail f.dual (i := j) (by simpa [MllFormula.dual_leaves] using hj)
+    rw [MllFormula.dual_leaves] at ht
+    rw [e, ht]
+    simp [shift, show ¬ f.leaves+j < f.leaves by omega, eta_head f hj]
+
+theorem fig7_eta_left_noop [DecidableEq α] {f : MllFormula α} {d : Forest α}
+    {b : ProofNetMol α} (t : Site f.dual d b) :
+    fig7SpliceHead f (etaIdentity f) b = some (b, etaIdentity f) := by
+  rw [(eta_site f).fire t]
+  suffices eq : primary f.leaves [f.dual] d (etaIdentity f) b = b by rw [eq]
+  have w : width [f.dual] = f.leaves := by simp [MllFormula.dual_leaves]
+  have ex := t.exits
+  have len := t.size
+  rw [MllFormula.dual_leaves] at len ex
+  apply table_ext (by simpa [primary] using t.head.symm) (by simp [primary,w,len])
+  intro i hi
+  by_cases h : i < f.leaves
+  · rw [primary_left (by rwa [w]), w, eta_tail f h, ite_eq_left h]
+    have := ex ⟨i,h⟩; change f.leaves ≤ b.mate i at this; omega
+  · let j := i-f.leaves
+    have e : i = f.leaves+j := by dsimp [j]; omega
+    have hj : j < width d := by simp [primary,w] at hi; omega
+    have hr := primary_right (n := f.leaves) (g := [f.dual]) (a := etaIdentity f) (b := b) hj
+    rw [w, ← e] at hr
+    rw [hr]; split
+    · rename_i hk; rw [eta_head f hk]; omega
+    · omega
+
+theorem fig7_eta_right_noop [DecidableEq α] {f : MllFormula α} {g : Forest α}
+    {a : ProofNetMol α} (s : Site f g a) :
+    fig7SpliceHead f a (etaIdentity f.dual) =
+      some (rotate [f] g a, etaIdentity f) := by
+  rw [s.fire (eta_site f.dual), MllFormula.dual_involutive]
+  suffices eq : primary f.leaves g [f] a (etaIdentity f.dual) = rotate [f] g a by rw [eq]
+  apply table_ext (a := primary f.leaves g [f] a (etaIdentity f.dual)) (b := rotate [f] g a) (by simp [primary, rotate]) (by simp [primary, rotate])
+  intro i hi
+  simp [primary] at hi
+  change _ = (tabulate _ _).getD i 0
+  rw [tabulate_read _ _ (by simpa using hi)]
+  simp only [width_cons, width_nil, Nat.add_zero]
+  by_cases h : i < width g
+  · rw [primary_left h]
+    simp only [shift, h, ite_true]
+    split
+    · rename_i hk
+      rw [eta_head f.dual (by rwa [MllFormula.dual_leaves]), MllFormula.dual_leaves]; omega
+    · rfl
+  · let j := i-width g
+    have e : i = width g+j := by dsimp [j]; omega
+    have hj : j < f.leaves := by omega
+    have ht := eta_tail f.dual (i := j) (by rwa [MllFormula.dual_leaves])
+    rw [MllFormula.dual_leaves] at ht
+    rw [e, primary_right (by simpa using hj), ht, ite_eq_left hj]
+    have he := s.exits ⟨j,hj⟩
+    change f.leaves ≤ a.mate j at he
+    simp [shift, show ¬ width g+j < width g by omega, Nat.not_lt.mpr he]
+
+/-- The conserved forest, including repeated occurrences and signs. -/
+theorem splice_forest {f : MllFormula α} {g d : Forest α} {a b : ProofNetMol α}
+    (s : Site f g a) (t : Site f.dual d b) :
+    (a.conclusions ++ b.conclusions).Perm
+      ((primary f.leaves g d a b).conclusions ++ (etaIdentity f).conclusions) := by
+  rw [s.head, t.head]
+  change (f :: (g ++ f.dual :: d)).Perm ((g++d) ++ [f,f.dual])
+  apply (List.Perm.cons f (List.perm_middle (l₁ := g) (l₂ := d))).trans
+  exact List.perm_append_comm (l₁ := [f, f.dual])
+
+def axLinks (m : ProofNetMol α) := (literals m.conclusions).countP Prod.snd
+
+/-- Every dual wire has precisely one positive endpoint. Counting those endpoints
+    avoids division and also works as an additive statistic on open forests. -/
+theorem fig7_conservation [DecidableEq α] {f : MllFormula α} {g d : Forest α} {a b : ProofNetMol α}
+    (s : Site f g a) (t : Site f.dual d b) :
+    ∃ p w, fig7SpliceHead f a b = some (p,w) ∧ w = etaIdentity f ∧
+      p.WellFormed ∧ w.WellFormed ∧
+      (literals a.conclusions ++ literals b.conclusions).Perm
+        (literals p.conclusions ++ literals w.conclusions) ∧
+      a.totalLeaves+b.totalLeaves = p.totalLeaves+w.totalLeaves ∧
+      a.axLinks+b.axLinks = p.axLinks+w.axLinks ∧
+      a.tensorGates+b.tensorGates = p.tensorGates+w.tensorGates ∧
+      a.parGates+b.parGates = p.parGates+w.parGates := by
+  have hf := splice_forest s t
+  have hl := hf.flatMap_right MllFormula.leafList
+  simp only [List.flatMap_append] at hl
+  have sumEq {u v : List Nat} (h : u.Perm v) : u.sum = v.sum := by
+    induction h <;> simp_all [Nat.add_left_comm]
+  have count (F : MllFormula α → Nat) := sumEq (hf.map F)
+  simp only [List.map_append, List.sum_append] at count
+  exact ⟨_, _, s.fire t, rfl, primary_wellFormed s t, (eta_site f).wf, hl,
+    count _, by simpa [axLinks,literals,List.countP_append] using hl.countP_eq Prod.snd,
+    count _, count _⟩
 
 end ProofNetMol
 
@@ -637,134 +807,6 @@ def flaskCells (xs : List CellVec) : CellVec :=
 /-- Total conserved 4-component cell mass `M = flask + scratch + bath`. -/
 def totalMass (s : ReactorState) : CellVec :=
   flaskCells s.flask + s.scratch + s.bath
-
-/-- All microscopic transitions of the conserved-bath combinator reactor. -/
-inductive BathStep : ReactorState → ReactorState → Prop where
-  | app (m₁ m₂ : CellVec) (rest : List CellVec) (b₀ b₁ bd be : Nat) :
-      BathStep
-        ⟨m₁ :: m₂ :: rest, CellVec.zero, ⟨b₀ + 1, b₁, bd, be⟩⟩
-        ⟨rest, m₁ + m₂ + ⟨1, 0, 0, 0⟩, ⟨b₀, b₁, bd, be⟩⟩
-  | anniCon0 (fl : List CellVec) (s₀ s₁ sd se b₀ b₁ bd be : Nat) :
-      BathStep
-        ⟨fl, ⟨s₀ + 2, s₁, sd, se⟩, ⟨b₀, b₁, bd, be⟩⟩
-        ⟨fl, ⟨s₀, s₁, sd, se⟩, ⟨b₀ + 2, b₁, bd, be⟩⟩
-  | anniCon1 (fl : List CellVec) (s₀ s₁ sd se b₀ b₁ bd be : Nat) :
-      BathStep
-        ⟨fl, ⟨s₀, s₁ + 2, sd, se⟩, ⟨b₀, b₁, bd, be⟩⟩
-        ⟨fl, ⟨s₀, s₁, sd, se⟩, ⟨b₀, b₁ + 2, bd, be⟩⟩
-  | anniDup (fl : List CellVec) (s₀ s₁ sd se b₀ b₁ bd be : Nat) :
-      BathStep
-        ⟨fl, ⟨s₀, s₁, sd + 2, se⟩, ⟨b₀, b₁, bd, be⟩⟩
-        ⟨fl, ⟨s₀, s₁, sd, se⟩, ⟨b₀, b₁, bd + 2, be⟩⟩
-  | commCon0Con1 (fl : List CellVec) (s₀ s₁ sd se b₀ b₁ bd be : Nat) :
-      BathStep
-        ⟨fl, ⟨s₀ + 1, s₁ + 1, sd, se⟩, ⟨b₀ + 1, b₁ + 1, bd, be⟩⟩
-        ⟨fl, ⟨s₀ + 2, s₁ + 2, sd, se⟩, ⟨b₀, b₁, bd, be⟩⟩
-  | commCon0Dup (fl : List CellVec) (s₀ s₁ sd se b₀ b₁ bd be : Nat) :
-      BathStep
-        ⟨fl, ⟨s₀ + 1, s₁, sd + 1, se⟩, ⟨b₀ + 1, b₁, bd + 1, be⟩⟩
-        ⟨fl, ⟨s₀ + 2, s₁, sd + 2, se⟩, ⟨b₀, b₁, bd, be⟩⟩
-  | commCon1Dup (fl : List CellVec) (s₀ s₁ sd se b₀ b₁ bd be : Nat) :
-      BathStep
-        ⟨fl, ⟨s₀, s₁ + 1, sd + 1, se⟩, ⟨b₀, b₁ + 1, bd + 1, be⟩⟩
-        ⟨fl, ⟨s₀, s₁ + 2, sd + 2, se⟩, ⟨b₀, b₁, bd, be⟩⟩
-  | erasCon0 (fl : List CellVec) (s₀ s₁ sd se b₀ b₁ bd be : Nat) :
-      BathStep
-        ⟨fl, ⟨s₀ + 1, s₁, sd, se + 1⟩, ⟨b₀, b₁, bd, be + 1⟩⟩
-        ⟨fl, ⟨s₀, s₁, sd, se + 2⟩, ⟨b₀ + 1, b₁, bd, be⟩⟩
-  | erasCon1 (fl : List CellVec) (s₀ s₁ sd se b₀ b₁ bd be : Nat) :
-      BathStep
-        ⟨fl, ⟨s₀, s₁ + 1, sd, se + 1⟩, ⟨b₀, b₁, bd, be + 1⟩⟩
-        ⟨fl, ⟨s₀, s₁, sd, se + 2⟩, ⟨b₀, b₁ + 1, bd, be⟩⟩
-  | erasDup (fl : List CellVec) (s₀ s₁ sd se b₀ b₁ bd be : Nat) :
-      BathStep
-        ⟨fl, ⟨s₀, s₁, sd + 1, se + 1⟩, ⟨b₀, b₁, bd, be + 1⟩⟩
-        ⟨fl, ⟨s₀, s₁, sd, se + 2⟩, ⟨b₀, b₁, bd + 1, be⟩⟩
-  | voidEra (fl : List CellVec) (s₀ s₁ sd se b₀ b₁ bd be : Nat) :
-      BathStep
-        ⟨fl, ⟨s₀, s₁, sd, se + 2⟩, ⟨b₀, b₁, bd, be⟩⟩
-        ⟨fl, ⟨s₀, s₁, sd, se⟩, ⟨b₀, b₁, bd, be + 2⟩⟩
-  | cleaveCon1 (fl : List CellVec) (p₁ p₂ : CellVec) (b₀ b₁ bd be : Nat) :
-      BathStep
-        ⟨fl, p₁ + p₂ + ⟨0, 1, 0, 0⟩, ⟨b₀, b₁, bd, be⟩⟩
-        ⟨p₁ :: p₂ :: fl, CellVec.zero, ⟨b₀, b₁ + 1, bd, be⟩⟩
-  | commitPkg (fl : List CellVec) (p : CellVec) (bath : CellVec) :
-      BathStep
-        ⟨fl, p, bath⟩
-        ⟨p :: fl, CellVec.zero, bath⟩
-  | rollback (fl : List CellVec) (m₁ m₂ scratch bath bath₀ : CellVec) :
-      m₁ + m₂ + bath₀ = scratch + bath →
-      BathStep
-        ⟨fl, scratch, bath⟩
-        ⟨m₁ :: m₂ :: fl, CellVec.zero, bath₀⟩
-
-/-- **Theorem 3b (Exact 4-Species Mass Conservation):**
-    Every transition of `BathStep` strictly preserves `totalMass`. -/
-theorem bathStep_conserves_mass {s s' : ReactorState} (h : BathStep s s') :
-    s'.totalMass = s.totalMass := by
-  cases h with
-  | app m₁ m₂ rest b₀ b₁ bd be =>
-    rcases m₁ with ⟨ _, _, _, _ ⟩; rcases m₂ with ⟨ _, _, _, _ ⟩
-    simp only [totalMass, flaskCells, List.foldr_cons]
-    generalize List.foldr (· + ·) CellVec.zero rest = fc
-    rcases fc with ⟨ _, _, _, _ ⟩
-    simp only [CellVec.add_def, CellVec.add, CellVec.zero, CellVec.mk.injEq]
-    refine ⟨?_, ?_, ?_, ?_⟩ <;> omega
-  | anniCon0 fl _ _ _ _ _ _ _ _ =>
-    simp [totalMass, CellVec.add_def, CellVec.add, Nat.add_assoc, Nat.add_left_comm, Nat.add_comm]
-  | anniCon1 fl _ _ _ _ _ _ _ _ =>
-    simp [totalMass, CellVec.add_def, CellVec.add, Nat.add_assoc, Nat.add_left_comm, Nat.add_comm]
-  | anniDup fl _ _ _ _ _ _ _ _ =>
-    simp [totalMass, CellVec.add_def, CellVec.add, Nat.add_assoc, Nat.add_left_comm, Nat.add_comm]
-  | commCon0Con1 fl _ _ _ _ _ _ _ _ =>
-    simp [totalMass, CellVec.add_def, CellVec.add, Nat.add_assoc, Nat.add_left_comm, Nat.add_comm]; omega
-  | commCon0Dup fl _ _ _ _ _ _ _ _ =>
-    simp [totalMass, CellVec.add_def, CellVec.add, Nat.add_assoc, Nat.add_left_comm, Nat.add_comm]; omega
-  | commCon1Dup fl _ _ _ _ _ _ _ _ =>
-    simp [totalMass, CellVec.add_def, CellVec.add, Nat.add_assoc, Nat.add_left_comm, Nat.add_comm]; omega
-  | erasCon0 fl _ _ _ _ _ _ _ _ =>
-    simp [totalMass, CellVec.add_def, CellVec.add, Nat.add_assoc, Nat.add_left_comm, Nat.add_comm]; omega
-  | erasCon1 fl _ _ _ _ _ _ _ _ =>
-    simp [totalMass, CellVec.add_def, CellVec.add, Nat.add_assoc, Nat.add_left_comm, Nat.add_comm]; omega
-  | erasDup fl _ _ _ _ _ _ _ _ =>
-    simp [totalMass, CellVec.add_def, CellVec.add, Nat.add_assoc, Nat.add_left_comm, Nat.add_comm]; omega
-  | voidEra fl _ _ _ _ _ _ _ _ =>
-    simp [totalMass, CellVec.add_def, CellVec.add, Nat.add_assoc, Nat.add_left_comm, Nat.add_comm]
-  | cleaveCon1 fl p₁ p₂ b₀ b₁ bd be =>
-    rcases p₁ with ⟨ _, _, _, _ ⟩; rcases p₂ with ⟨ _, _, _, _ ⟩
-    simp only [totalMass, flaskCells, List.foldr_cons]
-    generalize List.foldr (· + ·) CellVec.zero fl = fc
-    rcases fc with ⟨ _, _, _, _ ⟩
-    simp only [CellVec.add_def, CellVec.add, CellVec.zero, CellVec.mk.injEq]
-    refine ⟨?_, ?_, ?_, ?_⟩ <;> omega
-  | commitPkg fl p bath =>
-    rcases p with ⟨ _, _, _, _ ⟩; rcases bath with ⟨ _, _, _, _ ⟩
-    simp only [totalMass, flaskCells, List.foldr_cons]
-    generalize List.foldr (· + ·) CellVec.zero fl = fc
-    rcases fc with ⟨ _, _, _, _ ⟩
-    simp only [CellVec.add_def, CellVec.add, CellVec.zero, CellVec.mk.injEq]
-    refine ⟨?_, ?_, ?_, ?_⟩ <;> omega
-  | rollback fl m₁ m₂ scratch bath bath₀ heq =>
-    rcases m₁ with ⟨ _, _, _, _ ⟩; rcases m₂ with ⟨ _, _, _, _ ⟩
-    rcases scratch with ⟨ _, _, _, _ ⟩; rcases bath with ⟨ _, _, _, _ ⟩
-    rcases bath₀ with ⟨ _, _, _, _ ⟩
-    simp only [CellVec.add_def, CellVec.add, CellVec.mk.injEq] at heq
-    rcases heq with ⟨ _, _, _, _ ⟩
-    simp only [totalMass, flaskCells, List.foldr_cons]
-    generalize List.foldr (· + ·) CellVec.zero fl = fc
-    rcases fc with ⟨ _, _, _, _ ⟩
-    simp only [CellVec.add_def, CellVec.add, CellVec.zero, CellVec.mk.injEq]
-    refine ⟨?_, ?_, ?_, ?_⟩ <;> omega
-
-inductive BathSteps : ReactorState → ReactorState → Prop where
-  | refl (s : ReactorState) : BathSteps s s
-  | step {s₁ s₂ s₃ : ReactorState} : BathStep s₁ s₂ → BathSteps s₂ s₃ → BathSteps s₁ s₃
-
-theorem bathSteps_conserves_mass {s s' : ReactorState} (h : BathSteps s s') :
-    s'.totalMass = s.totalMass := by
-  induction h with
-  | refl _ => rfl
-  | step hs _ ih => rw [ih, bathStep_conserves_mass hs]
 
 /-- The 3-cell duplicator enzyme `Δ = λx. (x ⊗ x)` (`1 γ₀, 1 γ₁, 1 δ, 0 ε`). -/
 def deltaDuplicator : CellVec := ⟨1, 1, 1, 0⟩
