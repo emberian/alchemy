@@ -1,0 +1,1387 @@
+diff --git a/CTT.hs b/CTT.hs
+index 8f91a7a..43c1130 100644
+--- a/CTT.hs
++++ b/CTT.hs
+@@ -1,4 +1,5 @@
+ {-# LANGUAGE TypeSynonymInstances, FlexibleInstances #-}
++{-# LANGUAGE PatternSynonyms, ViewPatterns #-}
+ module CTT where
+ 
+ import Control.Applicative
+@@ -10,10 +11,12 @@ import qualified Data.Text as T
+ import Data.Text.Prettyprint.Doc hiding ((<+>))
+ import Data.Text.Prettyprint.Doc.Render.Text
+ 
++import qualified Data.Map.Strict as Map
+ import Data.Set (Set)
+ import qualified Data.Set as Set
+ import Prelude hiding ((<>))
+ 
++import Memo (nodeID)
+ import Connections
+ 
+ --------------------------------------------------------------------------------
+@@ -153,52 +156,173 @@ mkWheres (d:ds) e = Where (mkWheres ds e) d
+ --------------------------------------------------------------------------------
+ -- | Values
+ 
+-data Val = VU
+-         | Ter Ter Env
+-         | VPi Val Val
+-         | VSigma Val Val
+-         | VPair Val Val
+-         | VCon LIdent [Val]
+-         | VPCon LIdent Val [Val] [Formula]
++-- A pending endpoint substitution retains its original generic value and
++-- canonical face. Its lazy head is materialised at most once by the runtime.
++type Permutation = Map.Map Name Name
++data Val = Ready Int Head | Restricted Int !Int Val !Face Head
++         | Renamed Int Val !Permutation Permutation Head
++
++-- Keep the identity on a demanded node. Lazy argument positions still take
++-- the StableName of the thunk, so key construction need not evaluate it.
++ready h = Ready (nodeID h) h
++valID (Renamed k _ _ _ _) = k
++valID (Ready k _) = k
++valID (Restricted k _ _ _ _) = k
++valueHead (Renamed _ _ _ _ h) = h
++valueHead (Ready _ h) = h
++valueHead (Restricted _ _ _ _ h) = h
++instance Eq Val where
++  a == b = valueHead a == valueHead b
++
++data Head = HVU
++         | HTer Ter Env
++         | HVPi Val Val
++         | HVSigma Val Val
++         | HVPair Val Val
++         | HVCon LIdent [Val]
++         | HVPCon LIdent Val [Val] [Formula]
+ 
+            -- Path values
+-         | VPathP Val Val Val
+-         | VPLam Name Val
++         | HVPathP Val Val Val
++         | HVPLam Name Val
+ 
+            -- Glue values
+-         | VGlue Val (System Val)
+-         | VGlueElem Val (System Val)        -- glue a [ phi -> t ]
+-         | VUnGlueElem Val Val (System Val)  -- unglue u A [phi -> (T,w)]
++         | HVGlue Val (System Val)
++         | HVGlueElem Val (System Val)        -- glue a [ phi -> t ]
++         | HVUnGlueElem Val Val (System Val)  -- unglue u A [phi -> (T,w)]
+ 
+            -- Composition in the universe
+-         | VHCompU Val (System Val)
++         | HVHCompU Val (System Val)
+ 
+            -- Composition; the type is not constant. The Name is bound in the type and tubes
+-         | VComp Name Val Val (System Val)
++         | HVComp Name Val Val (System Val)
+ 
+            -- Homogeneous composition; the type is constant. The Name is bound in the tubes
+-         | VHComp Name Val Val (System Val)
++         | HVHComp Name Val Val (System Val)
+ 
+            -- Generalized transport
+-         | VTrans Val Formula Val
++         | HVTrans Val Formula Val
+ 
+            -- Id
+          -- | VId Val Val Val
+          -- | VIdPair Val (System Val)
+ 
+            -- Neutral values:
+-         | VVar Ident Val
+-         | VOpaque Ident Val
+-         | VFst Val
+-         | VSnd Val
+-         | VSplit Val Val
+-         | VApp Val Val
+-         | VAppFormula Val Formula
+-         | VLam Ident Val Val
+-         | VUnGlueElemU Val Val (System Val)
++         | HVVar Ident Val
++         | HVOpaque Ident Val
++         | HVFst Val
++         | HVSnd Val
++         | HVSplit Val Val
++         | HVApp Val Val
++         | HVAppFormula Val Formula
++         | HVLam Ident Val Val
++         | HVUnGlueElemU Val Val (System Val)
+          -- | VIdJ Val Val Val Val Val Val
+   deriving Eq
+ 
++pattern VU :: Val
++pattern VU <- (valueHead -> HVU) where
++  VU = ready (HVU)
++
++pattern Ter :: Ter -> Env -> Val
++pattern Ter x0 x1 <- (valueHead -> HTer x0 x1) where
++  Ter x0 x1 = ready (HTer x0 x1)
++
++pattern VPi :: Val -> Val -> Val
++pattern VPi x0 x1 <- (valueHead -> HVPi x0 x1) where
++  VPi x0 x1 = ready (HVPi x0 x1)
++
++pattern VSigma :: Val -> Val -> Val
++pattern VSigma x0 x1 <- (valueHead -> HVSigma x0 x1) where
++  VSigma x0 x1 = ready (HVSigma x0 x1)
++
++pattern VPair :: Val -> Val -> Val
++pattern VPair x0 x1 <- (valueHead -> HVPair x0 x1) where
++  VPair x0 x1 = ready (HVPair x0 x1)
++
++pattern VCon :: LIdent -> [Val] -> Val
++pattern VCon x0 x1 <- (valueHead -> HVCon x0 x1) where
++  VCon x0 x1 = ready (HVCon x0 x1)
++
++pattern VPCon :: LIdent -> Val -> [Val] -> [Formula] -> Val
++pattern VPCon x0 x1 x2 x3 <- (valueHead -> HVPCon x0 x1 x2 x3) where
++  VPCon x0 x1 x2 x3 = ready (HVPCon x0 x1 x2 x3)
++
++pattern VPathP :: Val -> Val -> Val -> Val
++pattern VPathP x0 x1 x2 <- (valueHead -> HVPathP x0 x1 x2) where
++  VPathP x0 x1 x2 = ready (HVPathP x0 x1 x2)
++
++pattern VPLam :: Name -> Val -> Val
++pattern VPLam x0 x1 <- (valueHead -> HVPLam x0 x1) where
++  VPLam x0 x1 = ready (HVPLam x0 x1)
++
++pattern VGlue :: Val -> (System Val) -> Val
++pattern VGlue x0 x1 <- (valueHead -> HVGlue x0 x1) where
++  VGlue x0 x1 = ready (HVGlue x0 x1)
++
++pattern VGlueElem :: Val -> (System Val) -> Val
++pattern VGlueElem x0 x1 <- (valueHead -> HVGlueElem x0 x1) where
++  VGlueElem x0 x1 = ready (HVGlueElem x0 x1)
++
++pattern VUnGlueElem :: Val -> Val -> (System Val) -> Val
++pattern VUnGlueElem x0 x1 x2 <- (valueHead -> HVUnGlueElem x0 x1 x2) where
++  VUnGlueElem x0 x1 x2 = ready (HVUnGlueElem x0 x1 x2)
++
++pattern VHCompU :: Val -> (System Val) -> Val
++pattern VHCompU x0 x1 <- (valueHead -> HVHCompU x0 x1) where
++  VHCompU x0 x1 = ready (HVHCompU x0 x1)
++
++pattern VComp :: Name -> Val -> Val -> (System Val) -> Val
++pattern VComp x0 x1 x2 x3 <- (valueHead -> HVComp x0 x1 x2 x3) where
++  VComp x0 x1 x2 x3 = ready (HVComp x0 x1 x2 x3)
++
++pattern VHComp :: Name -> Val -> Val -> (System Val) -> Val
++pattern VHComp x0 x1 x2 x3 <- (valueHead -> HVHComp x0 x1 x2 x3) where
++  VHComp x0 x1 x2 x3 = ready (HVHComp x0 x1 x2 x3)
++
++pattern VTrans :: Val -> Formula -> Val -> Val
++pattern VTrans x0 x1 x2 <- (valueHead -> HVTrans x0 x1 x2) where
++  VTrans x0 x1 x2 = ready (HVTrans x0 x1 x2)
++
++pattern VVar :: Ident -> Val -> Val
++pattern VVar x0 x1 <- (valueHead -> HVVar x0 x1) where
++  VVar x0 x1 = ready (HVVar x0 x1)
++
++pattern VOpaque :: Ident -> Val -> Val
++pattern VOpaque x0 x1 <- (valueHead -> HVOpaque x0 x1) where
++  VOpaque x0 x1 = ready (HVOpaque x0 x1)
++
++pattern VFst :: Val -> Val
++pattern VFst x0 <- (valueHead -> HVFst x0) where
++  VFst x0 = ready (HVFst x0)
++
++pattern VSnd :: Val -> Val
++pattern VSnd x0 <- (valueHead -> HVSnd x0) where
++  VSnd x0 = ready (HVSnd x0)
++
++pattern VSplit :: Val -> Val -> Val
++pattern VSplit x0 x1 <- (valueHead -> HVSplit x0 x1) where
++  VSplit x0 x1 = ready (HVSplit x0 x1)
++
++pattern VApp :: Val -> Val -> Val
++pattern VApp x0 x1 <- (valueHead -> HVApp x0 x1) where
++  VApp x0 x1 = ready (HVApp x0 x1)
++
++pattern VAppFormula :: Val -> Formula -> Val
++pattern VAppFormula x0 x1 <- (valueHead -> HVAppFormula x0 x1) where
++  VAppFormula x0 x1 = ready (HVAppFormula x0 x1)
++
++pattern VLam :: Ident -> Val -> Val -> Val
++pattern VLam x0 x1 x2 <- (valueHead -> HVLam x0 x1 x2) where
++  VLam x0 x1 x2 = ready (HVLam x0 x1 x2)
++
++pattern VUnGlueElemU :: Val -> Val -> (System Val) -> Val
++pattern VUnGlueElemU x0 x1 x2 <- (valueHead -> HVUnGlueElemU x0 x1 x2) where
++  VUnGlueElemU x0 x1 x2 = ready (HVUnGlueElemU x0 x1 x2)
++
++{-# COMPLETE VU, Ter, VPi, VSigma, VPair, VCon, VPCon, VPathP, VPLam, VGlue, VGlueElem, VUnGlueElem, VHCompU, VComp, VHComp, VTrans, VVar, VOpaque, VFst, VSnd, VSplit, VApp, VAppFormula, VLam, VUnGlueElemU #-}
++
++
+ isNeutral :: Val -> Bool
+ isNeutral v = case v of
+   Ter Undef{} _  -> True
+diff --git a/Capture.hs b/Capture.hs
+new file mode 100644
+index 0000000..617d6dd
+--- /dev/null
++++ b/Capture.hs
+@@ -0,0 +1,138 @@
++{-# LANGUAGE BangPatterns #-}
++module Capture (environment, free, systemFree, formulaID, faceID, nameID, wallsID, profile) where
++
++import CTT
++import Connections
++import Memo
++import qualified Data.Set as S
++import qualified Data.Map as M
++import Data.List (foldl')
++import Data.Bits
++import Data.Word
++
++-- Rigid closures expose their captures during conversion and readback, holes
++-- even print them. Preserve the entire lexical frame for these and local defs.
++data Free = All | Uses !(S.Set Ident) !(S.Set Name)
++none = Uses S.empty S.empty
++union (Uses xs ds) (Uses ys es) = Uses (S.union xs ys) (S.union ds es)
++union _ _ = All
++unions = foldl' union none
++withoutX x (Uses xs ds) = Uses (S.delete x xs) ds
++withoutX _ All = All
++withoutD d (Uses xs ds) = Uses xs (S.delete d ds)
++withoutD _ All = All
++dimensions ds = Uses S.empty (S.fromList ds)
++{-# NOINLINE frees #-}
++frees :: Table Int Free
++frees = table "free" 14
++free t = let !k = nodeID t in memo frees k k $ case t of
++  Var x -> Uses (S.singleton x) S.empty
++  U -> none
++  Lam x a b -> union (free a) (withoutX x (free b))
++  PLam i b -> withoutD i (free b)
++  Pi a -> free a
++  Sigma a -> free a
++  App a b -> two a b
++  Pair a b -> two a b
++  Fst a -> free a
++  Snd a -> free a
++  Con _ ts -> unions (map free ts)
++  PCon _ a ts ps -> union (unions (map free (a:ts))) (dimensions (concatMap supportFormula ps))
++  AppFormula a p -> union (free a) (dimensions (supportFormula p))
++  PathP a b c -> unions (map free [a,b,c])
++  HComp a b s -> box a b s
++  HFill a b s -> box a b s
++  Comp a b s -> box a b s
++  Fill a b s -> box a b s
++  Trans a p b -> union (two a b) (dimensions (supportFormula p))
++  Glue a s -> union (free a) (systemFree s)
++  GlueElem a s -> union (free a) (systemFree s)
++  UnGlueElem a b s -> box a b s
++  Where{} -> All
++  Split{} -> All
++  Sum{} -> All
++  HSum{} -> All
++  Hole{} -> All
++  Undef{} -> All
++ where two a b = union (free a) (free b)
++       box a b s = union (two a b) (systemFree s)
++systemFree (Sys ws) = unions [union (dimensions (M.keys f)) (free t) | (f,t) <- ws]
++
++nameID (Gen i) = -1-i
++nameID (Name s) = internString s
++formulaID (Dir Zero) = -1
++formulaID (Dir One) = -2
++formulaID (Atom (Gen i)) = -4-2*i
++formulaID (NegAtom (Gen i)) = -5-2*i
++formulaID (Atom i) = intern [1,nameID i]
++formulaID (NegAtom i) = intern [2,nameID i]
++formulaID (a :/\: b) = intern [3,formulaID a,formulaID b]
++formulaID (a :\/: b) = intern [4,formulaID a,formulaID b]
++faceID f | M.null f = 0
++         | [(Gen i,d)] <- M.toList f = -1-2*i-(if d == One then 1 else 0)
++faceID f = intern (5 : concat [[nameID i,if d == One then 1 else 0] | (i,d) <- M.toAscList f])
++-- Retain upstream's clause priority at overlaps. Only each guard is sorted.
++wallsID s = intern (6 : concat [[faceID f,nodeID v] | (f,v) <- unSys s])
++
++{-# NOINLINE envs #-}
++envs :: Table [Int] Env
++envs = table "environment" 12
++
++environment wanted (Env (c,vs,fs,Nameless os)) =
++  let (frames,ctx,vals,forms) = trim wanted c vs fs
++      key = intern (7 : map internString (S.toAscList os)) : frames
++      !ident = intern (8:key)
++  in (ident,memo envs (keyed key) key (Env (ctx,vals,forms,Nameless os)))
++ where
++  trim w (Upd x r) (v:rest) ps =
++    let (ks,c',vs',fs') = trim (withoutX x w) r rest ps
++    in if needsX x w then (9:internString x:nodeID v:ks,Upd x c',v:vs',fs') else (ks,c',vs',fs')
++  trim w (Sub i r) us (p:rest) =
++    let (ks,c',vs',fs') = trim (withoutD i w) r us rest
++    in if needsD i w then (10:nameID i:formulaID p:ks,Sub i c',vs',p:fs') else (ks,c',vs',fs')
++  -- A lookup through a mutual group evaluates its RHS in the group's own
++  -- lexical scope. Keep that exact tail, including every capture below it.
++  trim _ r us ps = ([11,nodeID r,intern (12:map nodeID us),intern (13:map formulaID ps)],r,us,ps)
++  needsX x (Uses xs _) = S.member x xs
++  needsX _ All = True
++  needsD i (Uses _ ds) = S.member i ds
++  needsD _ All = True
++
++-- A disjoint bit certifies absence. Hash collisions only suppress skips.
++-- Unknown argument thunks have all bits set. Never force a value just to
++-- discover its support: consult summaries for already demanded children.
++profile :: (Val -> Word64) -> Val -> Word64
++profile child v = case v of
++  VU -> 0
++  Ter _ (Env (_,vs,ps,_)) -> vals vs .|. forms ps
++  VCon _ vs -> vals vs
++  VPCon _ a vs fs -> vals (a:vs) .|. forms fs
++  VPLam _ a -> child a
++  VHComp _ a b s -> walls a b s
++  VComp _ a b s -> walls a b s
++  VTrans a p b -> vals [a,b] .|. forms [p]
++  VPi a b -> vals [a,b]
++  VSigma a b -> vals [a,b]
++  VPair a b -> vals [a,b]
++  VFst a -> child a
++  VSnd a -> child a
++  VPathP a b c -> vals [a,b,c]
++  VVar _ a -> child a
++  VOpaque _ a -> child a
++  VApp a b -> vals [a,b]
++  VSplit a b -> vals [a,b]
++  VLam _ a b -> vals [a,b]
++  VAppFormula a p -> child a .|. forms [p]
++  VGlue a s -> child a .|. sys s
++  VGlueElem a s -> child a .|. sys s
++  VHCompU a s -> child a .|. sys s
++  VUnGlueElem a b s -> walls a b s
++  VUnGlueElemU a b s -> walls a b s
++ where
++  vals = foldl' (.|.) 0 . map child
++  -- A dimension must always map to the same bit, even after interning eviction.
++  mask (Gen i) = bit (i .&. 63)
++  mask (Name _) = bit 63
++  forms = foldl' (.|.) 0 . map mask . concatMap supportFormula
++  sys s = foldl' (.|.) (vals (elems s)) [mask i | f <- keys s, i <- M.keys f]
++  walls a b s = vals [a,b] .|. sys s
+diff --git a/Connections.hs b/Connections.hs
+index aa46705..fc4b9c3 100644
+--- a/Connections.hs
++++ b/Connections.hs
+@@ -3,7 +3,7 @@
+ module Connections where
+ 
+ import Control.Applicative
+-import Data.List hiding (insert)
++import Data.List hiding (insert,singleton)
+ import Data.Map (Map,(!),fromList,toList
+                 ,unionWith,singleton,foldrWithKey,assocs
+                 ,member,notMember)
+@@ -302,6 +302,8 @@ class Nominal a where
+ --  occurs x v = x `elem` support v
+   act     :: Bool -> a -> (Name,Formula) -> a
+   swap    :: a -> (Name,Name) -> a
++  restrictFace :: a -> Face -> a
++  restrictFace a f = facehelp a (assocs f)
+ 
+ 
+ fresh :: Nominal a => a -> Name
+@@ -426,7 +428,7 @@ supportFormula (phi :\/: psi) = supportFormula phi `union` supportFormula psi
+ 
+ -- foldrWithKey (\i d a -> act x a (i,Dir d))
+ face :: Nominal a => a -> Face -> a
+-face x f = facehelp x (assocs f)
++face = restrictFace
+ 
+ facehelp x [] = x
+ facehelp x [(i,d)] = act True x (i,Dir d)
+diff --git a/Eval.hs b/Eval.hs
+index a4bfd52..adae867 100644
+--- a/Eval.hs
++++ b/Eval.hs
+@@ -11,6 +11,10 @@ import qualified Data.Set as Set
+ 
+ import Connections
+ import CTT
++import Capture
++import Memo (nodeID,internString,markSkip,intern)
++import Requests
++import Data.Bits ((.&.))
+ 
+ import Debug.Trace
+ 
+@@ -55,12 +59,16 @@ instance Nominal Ctxt where
+   swap e _  = e
+ 
+ instance Nominal Env where
++  restrictFace e f | Map.null f = e
++  restrictFace e f = onEnv envFaces [faceID f] e (mapEnv (\v -> face v f) (\p -> face p f) e)
+ --  support (Env (rho,vs,fs,os)) = support (rho,vs,fs,os)
+   occurs x (Env (rho,vs,fs,os)) = occurs x (rho,vs,fs,os)
+   -- Strangely this definition seems to lead to a space leak:
+   -- act b (Env (rho,vs,fs,os)) iphi = Env $ act b (rho,vs,fs,os) iphi
+-  act b (Env (rho,vs,fs,os)) iphi = Env (rho,act b vs iphi,act b fs iphi,os)
+-  swap (Env (rho,vs,fs,os)) ij = Env (rho,swap vs ij,swap fs ij, os)
++  act b e@(Env (rho,vs,fs,os)) iphi@(i,phi) =
++    onEnv envActions [fromEnum b,nameID i,formulaID phi] e (Env (rho,act b vs iphi,act b fs iphi,os))
++  swap e@(Env (rho,vs,fs,os)) ij@(i,j) =
++    onEnv envSwaps [nameID i,nameID j] e (Env (rho,swap vs ij,swap fs ij,os))
+ 
+ instance Nominal Val where
+   -- support v = case v of
+@@ -91,7 +99,84 @@ instance Nominal Val where
+   --   VIdPair u us            -> support (u,us)
+   --   VId a u v               -> support (a,u,v)
+   --   VIdJ a u c d x p        -> support [a,u,c,d,x,p]
+-  occurs x v = case v of
++  occurs x (Renamed _ root _ inv _) = occurs (permName inv x) root
++  occurs x v = mightOccur x v && request occurrences [valID v,nameID x]
++                    (occursValue x v || learnAbsent x v)
++
++  restrictFace = restrictValue
++  act True v (i,Dir d) = restrictValue v (i ~> d)
++  act b (Renamed _ root p inv _) (i,phi) = permute p inv (act b root (permName inv i,permFormula inv phi))
++  act b v sub = actRequest actValue b v sub
++
++
++
++  swap v (i,j) | occurs i v = transposeVal i j v
++               | otherwise = v
++
++-- An endpoint query can address the same generic source after a fresh
++-- renaming. Carry the inverse bijection for pullback along that renaming.
++permName p i = Map.findWithDefault i i p
++permFormula p phi = case phi of
++  Dir d -> Dir d
++  Atom i -> Atom (permName p i)
++  NegAtom i -> NegAtom (permName p i)
++  a :/\: b -> permFormula p a :/\: permFormula p b
++  a :\/: b -> permFormula p a :\/: permFormula p b
++
++composePerm p q = Map.filterWithKey (/=) (Map.map (permName p) q `Map.union` p)
++
++transposeVal i j v | i == j = v
++transposeVal i j v = let p = Map.fromList [(i,j),(j,i)] in permute p p v
++
++permute p inv v | Map.null p = v
++permute p inv (Renamed _ root q back _) = permute (composePerm p q) (composePerm back inv) root
++permute p inv v =
++  let used = summary v
++      -- Keep entire cycles touched by the conservative free support. This
++      -- preserves injectivity when a free name moves to a fresh target.
++      keep n seen | Set.member n seen = seen
++                  | otherwise = keep (permName p n) (Set.insert n seen)
++      touched = [n | n <- Map.keys p, used .&. dimBit n /= 0]
++      live = foldr keep Set.empty touched
++      projected = if used == maxBound then p else Map.filterWithKey (\n _ -> Set.member n live) p
++      back = if Map.size projected == Map.size p then inv else Map.fromList [(j,i) | (i,j) <- Map.toList projected]
++      k = valID v
++      sigma = intern (15:concat [[nameID i,nameID j] | (i,j) <- Map.toAscList projected])
++  in if Map.null projected then markSkip True v
++     else request swapping [k,sigma] (Renamed (intern [16,k,sigma]) v projected back (valueHead (permHead projected back v)))
++
++permHead p inv u = case u of
++  VU                      -> VU
++  Ter t e                 -> Ter t (mapEnv child form e)
++  VPi a f                 -> VPi (child a) (child f)
++  VPathP a u v            -> VPathP (child a) (child u) (child v)
++  VPLam k v               -> VPLam (name k) (child v)
++  VSigma a f              -> VSigma (child a) (child f)
++  VPair u v               -> VPair (child u) (child v)
++  VFst u                  -> VFst (child u)
++  VSnd u                  -> VSnd (child u)
++  VCon c vs               -> VCon c (map child vs)
++  VPCon c a vs phis       -> VPCon c (child a) (map child vs) (map form phis)
++  VHComp k a u us         -> VHComp (name k) (child a) (child u) (walls us)
++  VComp k a u us          -> VComp (name k) (child a) (child u) (walls us)
++  VTrans a phi u          -> VTrans (child a) (form phi) (child u)
++  VVar x v                -> VVar x (child v)
++  VOpaque x v             -> VOpaque x (child v)
++  VAppFormula u psi       -> VAppFormula (child u) (form psi)
++  VApp u v                -> VApp (child u) (child v)
++  VLam x u v              -> VLam x (child u) (child v)
++  VSplit u v              -> VSplit (child u) (child v)
++  VGlue a ts              -> VGlue (child a) (walls ts)
++  VGlueElem a ts          -> VGlueElem (child a) (walls ts)
++  VUnGlueElem a b ts      -> VUnGlueElem (child a) (child b) (walls ts)
++  VUnGlueElemU a b es     -> VUnGlueElemU (child a) (child b) (walls es)
++  VHCompU a ts            -> VHCompU (child a) (walls ts)
++ where name = permName p
++       form = permFormula p
++       child = permute p inv
++       walls (Sys ws) = Sys [(Map.mapKeys name f,child w) | (f,w) <- ws]
++
++occursValue x v = case v of
+     VU                      -> False
+     Ter _ e                 -> occurs x e
+     VPi u v                 -> occurs x (u,v)
+@@ -121,7 +206,61 @@ instance Nominal Val where
+     -- VId a u v               -> occurs x (a,u,v)
+     -- VIdJ a u c d y p        -> occurs x [a,u,c,d,y,p]
+ 
+-  act b u (i, phi)
++-- Fuse only endpoint assignments. Distinct assignments commute. Assigning an
++-- already eliminated dimension has no effect. Other actions retain their
++-- original mode (smart substitution versus the non-reducing nominal action).
++restrictValue :: Val -> Face -> Val
++restrictValue v f | Map.null f = v
++restrictValue (Renamed _ root p inv _) f = permute p inv (face root (Map.mapKeys (permName inv) f))
++restrictValue (Restricted _ k root old _) f =
++  pending k root (Map.union old f)
++restrictValue v f =
++  let used = summary v
++      f' = Map.filterWithKey (\i _ -> used .&. dimBit i /= 0) f
++  in markSkip (Map.null f') $ if Map.null f' then v else pending (valID v) v f'
++
++pending k root f =
++  let facet = faceID f
++  in request restrictions [k,facet] (Restricted (intern [14,k,facet]) k root f (valueHead (restrictHead root f)))
++
++-- Pull a partial system back along an endpoint face. Remove inconsistent
++-- clauses, discharge assigned guard literals, and specialise a wall only
++-- at coordinates outside its own guard. mkSystem keeps upstream priority.
++restrictWalls f s = mkSystem
++  [(minus g f, face v (minus f g)) | (g,v) <- unSys s, compatible f g]
++
++restrictHead :: Val -> Face -> Val
++restrictHead v f = case v of
++  VU -> VU
++  Ter t e -> Ter t (face e f)
++  VPi a b -> VPi (at a) (at b)
++  VSigma a b -> VSigma (at a) (at b)
++  VPair a b -> VPair (at a) (at b)
++  VFst a -> fstVal (at a)
++  VSnd a -> sndVal (at a)
++  VPathP a b c -> VPathP (at a) (at b) (at c)
++  VPLam i b -> VPLam i (face b (Map.delete i f))
++  VCon c xs -> VCon c (map at xs)
++  VPCon c a xs ps -> pcon c (at a) (map at xs) (map (`face` f) ps)
++  VHComp i a b s -> hcomp i (at a) (at b) (restrictWalls (Map.delete i f) s)
++  VComp i a b s -> comp i (face a (Map.delete i f)) (at b) (restrictWalls (Map.delete i f) s)
++  VTrans a phi u -> trans (at a) (face phi f) (at u)
++  VAppFormula a phi -> at a @@ face phi f
++  VApp a b -> app (at a) (at b)
++  VSplit a b -> app (at a) (at b)
++  VLam x a b -> VLam x (at a) (at b)
++  VVar x a -> VVar x (at a)
++  VOpaque x a -> VOpaque x (at a)
++  VGlue a s -> glue (at a) (walls s)
++  VGlueElem a s -> glueElem (at a) (walls s)
++  VUnGlueElem a b s -> unglue (at a) (at b) (walls s)
++  VUnGlueElemU a b s -> unglueU (at a) (at b) (walls s)
++  VHCompU a s -> hcompUniv (at a) (walls s)
++ where at x = face x f
++       walls = restrictWalls f
++
++actValue :: Bool -> Val -> (Name,Formula) -> Val
++actValue b u (i, phi)
+     | b = case u of
+          VU           -> VU
+          Ter t e      -> Ter t (act b e (i,phi))
+@@ -214,46 +353,16 @@ instance Nominal Val where
+          -- VIdJ a u c d x p        ->
+          --   VIdJ (act b a (i,phi)) (act b u (i,phi)) (act b c (i,phi)) (act b d (i,phi)) (act b x (i,phi)) (act b p (i,phi))
+ 
+-  -- This increases efficiency as it won't trigger computation.
+-  swap u ij@(i,j)
+-    | not (i `occurs` u) = u
+-    | otherwise = swapVal u ij
+-    where
+-      swapVal u ij = case u of
+-         VU                      -> VU
+-         Ter t e                 -> Ter t (swap e ij)
+-         VPi a f                 -> VPi (swapVal a ij) (swapVal f ij)
+-         VPathP a u v            -> VPathP (swapVal a ij) (swapVal u ij) (swapVal v ij)
+-         VPLam k v               -> VPLam (swapName k ij) (swapVal v ij)
+-         VSigma a f              -> VSigma (swapVal a ij) (swapVal f ij)
+-         VPair u v               -> VPair (swapVal u ij) (swapVal v ij)
+-         VFst u                  -> VFst (swapVal u ij)
+-         VSnd u                  -> VSnd (swapVal u ij)
+-         VCon c vs               -> VCon c (swap vs ij)
+-         VPCon c a vs phis       -> VPCon c (swapVal a ij) (swap vs ij) (swap phis ij)
+-         VHComp k a u us         -> VHComp (swapName k ij) (swapVal a ij) (swapVal u ij) (swap us ij)
+-         VComp k a u us          -> VComp (swapName k ij) (swapVal a ij) (swapVal u ij) (swap us ij)
+-         VTrans a phi u          -> VTrans (swapVal a ij) (swap phi ij) (swapVal u ij)
+-         VVar x v                -> VVar x (swapVal v ij)
+-         VOpaque x v             -> VOpaque x (swapVal v ij)
+-         VAppFormula u psi       -> VAppFormula (swapVal u ij) (swap psi ij)
+-         VApp u v                -> VApp (swapVal u ij) (swapVal v ij)
+-         VLam x u v              -> VLam x (swapVal u ij) (swapVal v ij)
+-         VSplit u v              -> VSplit (swapVal u ij) (swapVal v ij)
+-         VGlue a ts              -> VGlue (swapVal a ij) (swap ts ij)
+-         VGlueElem a ts          -> VGlueElem (swapVal a ij) (swap ts ij)
+-         VUnGlueElem a b ts      -> VUnGlueElem (swapVal a ij) (swapVal b ij) (swap ts ij)
+-         VUnGlueElemU a b es     -> VUnGlueElemU (swapVal a ij) (swapVal b ij) (swap es ij)
+-         VHCompU a ts            -> VHCompU (swapVal a ij) (swap ts ij)
+-         -- VIdPair u us            -> VIdPair (swapVal u ij) (swapVal us ij)
+-         -- VId a u v               -> VId (swapVal a ij) (swapVal u ij) (swapVal v ij)
+-         -- VIdJ a u c d x p        ->
+-         --   VIdJ (swapVal a ij) (swapVal u ij) (swapVal c ij) (swapVal d ij) (swapVal x ij) (swapVal p ij)
+-
+ -----------------------------------------------------------------------
+ -- The evaluator
+ eval :: Env -> Ter -> Val
+-eval rho@(Env (_,_,_,Nameless os)) v = case v of
++eval _ U = VU
++eval _ (Con c []) = ground c
++eval rho t =
++  let (envKey,trimmed) = environment (free t) rho
++  in request evaluations [nodeID t,envKey] (evalRaw trimmed t)
++
++evalRaw rho@(Env (_,_,_,Nameless os)) v = case v of
+   U                   -> VU
+   App r s             -> app (eval rho r) (eval rho s)
+   Var i
+@@ -277,9 +386,7 @@ eval rho@(Env (_,_,_,Nameless os)) v = case v of
+   PathP a e0 e1       -> VPathP (eval rho a) (eval rho e0) (eval rho e1)
+   PLam{}              -> Ter v rho
+   AppFormula e phi    -> eval rho e @@ evalFormula rho phi
+-  HComp a t0 ts       ->
+-    let i = fresh ()
+-    in hcomp i (eval rho a) (eval rho t0) (mapSystem (@@@ i) (evalSystem rho ts))
++  HComp a t0 ts       -> hcompLine (eval rho a) (eval rho t0) (evalSystem rho ts)
+   HFill a t0 ts       ->
+     let i = fresh ()
+     in VPLam i $ hfill i (eval rho a) (eval rho t0) (mapSystem (@@@ i) (evalSystem rho ts))
+@@ -326,7 +433,11 @@ evalFormula rho phi = case phi of
+   _              -> phi
+ 
+ evalSystem :: Env -> System Ter -> System Val
+-evalSystem rho (Sys ts) =
++evalSystem rho ts =
++  let (envKey,trimmed) = environment (systemFree ts) rho
++  in request systems [wallsID ts,envKey] (evalSystemRaw trimmed ts)
++
++evalSystemRaw rho (Sys ts) =
+   let out = concat [ let betas = meetss [ invFormula (lookName i rho) d
+                                         | (i,d) <- assocs alpha ]
+                      in [ (beta,eval (rho `face` beta) talpha) | beta <- betas ]
+@@ -445,7 +556,7 @@ v @@ phi = case (inferType v,toFormula phi) of
+ -- -- Applying a *fresh* name.
+ (@@@) :: Val -> Name -> Val
+ (VPLam (Name "_") u) @@@ j = u
+-(VPLam i u) @@@ j = u `swap` (i,j)
++(VPLam i u) @@@ j = transposeVal i j u
+ (Ter (PLam i t) rho) @@@ j = eval (sub (i, Atom j) rho) t
+ v @@@ j           = VAppFormula v (toFormula j)
+ 
+@@ -458,7 +569,7 @@ v @@@ j           = VAppFormula v (toFormula j)
+ 
+ -- This is only used in the typechecker
+ hcompLine :: Val -> Val -> System Val -> Val
+-hcompLine a u us = hcomp i a u (mapSystem (@@@ i) us)
++hcompLine a u us = memoPathBox a u us (hcomp i a u (mapSystem (@@@ i) us))
+   where i = fresh (a,u,us)
+ 
+ hfill :: Name -> Val -> Val -> System Val -> Val
+@@ -470,8 +581,10 @@ hfill i a u us = hcomp j a u (insertSystem (i ~> 0) u $ us `conj` (i,j))
+ --   where i = fresh (a,u,us)
+ 
+ hcomp :: Name -> Val -> Val -> System Val -> Val
+-hcomp i a u us | eps `member` us = (us ! eps) `face` (i ~> 1)
+-hcomp i a u us = case a of
++hcomp i a u us = boxRequest homogeneous i a u us [] (hcompRaw i a u us)
++
++hcompRaw i a u us | eps `member` us = (us ! eps) `face` (i ~> 1)
++hcompRaw i a u us = case a of
+   -- For some reason it doesn't seem to work to treat hcomp in Path negatively. Why?
+   -- VPathP{} -> VHComp i a u us
+   VPathP p v0 v1 ->
+@@ -541,8 +654,10 @@ fwd :: Name -> Val -> Formula -> Val -> Val
+ fwd i a phi u = trans (VPLam i (act True a (i,phi `orFormula` Atom i))) phi u
+ 
+ comp :: Name -> Val -> Val -> System Val -> Val
+-comp i a u us | eps `member` us = (us ! eps) `face` (i ~> 1)
+-comp i a u us = case a of
++comp i a u us = boxRequest composite i a u us [] (compRaw i a u us)
++
++compRaw i a u us | eps `member` us = (us ! eps) `face` (i ~> 1)
++compRaw i a u us = case a of
+     VPathP p v0 v1 ->
+       let j = fresh (Atom i,a,u,us)
+       in VPLam j $ comp i (p @@@ j) (u @@@ j) $
+@@ -571,7 +686,7 @@ comp i a u us = case a of
+       _ -> VComp i a u us
+     _ -> let j = fresh (Atom i,a,u,us)
+          in hcomp j (a `face` (i ~> 1)) (trans (VPLam i a) (Dir Zero) u)
+-                  (mapWithKey (\al ual -> fwd i (a `face` al) (Atom j) (ual `swap` (i,j))) us)
++                  (mapWithKey (\al ual -> fwd i (a `face` al) (Atom j) (transposeVal i j ual)) us)
+ 
+ -- comp :: Name -> Val -> Val -> System Val -> Val
+ -- comp i a u us = hcomp i (a `face` (i ~> 1)) (fwd i a (Dir Zero) u) fwdius
+@@ -595,7 +710,9 @@ comps i ((x,a):as) e ((ts,u):tsus) =
+ comps _ _ _ _ = error "comps: different lengths of types and values"
+ 
+ fill :: Name -> Val -> Val -> System Val -> Val
+-fill i a u ts = comp j (a `conj` (i,j)) u (insertSystem (i ~> 0) u (ts `conj` (i,j)))
++fill i a u ts = boxRequest filling i a u ts [] (fillRaw i a u ts)
++
++fillRaw i a u ts = comp j (a `conj` (i,j)) u (insertSystem (i ~> 0) u (ts `conj` (i,j)))
+   where j = fresh (Atom i,a,u,ts)
+ 
+ fillNeg :: Name -> Val -> Val -> System Val -> Val
+@@ -618,8 +735,9 @@ fillNeg i a u ts = (fill i (a `sym` i) u (ts `sym` i)) `sym` i
+ -- and u : a(i/0) gives trans i a phi u : a(i/1) such that
+ -- trans i a 1 u = u : a(i/1) (= a(i/0)).
+ trans :: Val -> Formula -> Val -> Val
+-trans _ (Dir One) u = u
+-trans (VPLam i a) phi u = case a of
++trans a phi u = request transport [nodeID a,formulaID phi,nodeID u] (transRaw a phi u)
++transRaw _ (Dir One) u = u
++transRaw (VPLam i a) phi u = case a of
+ --  VPathP{} -> VTrans (VPLam i a) phi u
+   VPathP p v0 v1 -> transPath (VPLam i a) phi u
+   VSigma{} -> transSigma (VPLam i a) phi u
+@@ -784,7 +902,9 @@ extend b q ts = hcomp i b (fstVal q) ts'
+                 (\alpha tAlpha -> app ((sndVal q) `face` alpha) tAlpha @@@ i) ts
+ 
+ transGlue :: Name -> Val -> System Val -> Formula -> Val -> Val
+-transGlue i a equivs psi u0 = glueElem v1' t1s'
++transGlue i a equivs psi u0 =
++  boxRequest glueTransport i a u0 equivs [formulaID psi] (transGlueRaw i a equivs psi u0)
++transGlueRaw i a equivs psi u0 = glueElem v1' t1s'
+   where
+     v0 = unglue u0 (a `face` (i ~> 0)) (equivs `face` (i ~> 0))
+     ai1 = a `face` (i ~> 1)
+@@ -1062,9 +1182,9 @@ instance Convertible Val where
+         conv ns (eval (sub (i,Atom j) e) a) (eval (sub (i',Atom j) e') a')
+       (Ter (PLam i a) e,a') -> conv ns (eval (sub (i,Atom j) e) a) (a' @@ j)
+       (a,Ter (PLam i' a') e) -> conv ns (a @@ j) (eval (sub (i',Atom j) e) a')
+-      (VPLam i a,VPLam i' a')    -> conv ns (a `swap` (i,j)) (a' `swap` (i',j))
+-      (VPLam i a,p')             -> conv ns (a `swap` (i,j)) (p' @@ j)
+-      (p,VPLam i' a')            -> conv ns (p @@ j) (a' `swap` (i',j))
++      (VPLam i a,VPLam i' a')    -> conv ns (transposeVal i j a) (transposeVal i' j a')
++      (VPLam i a,p')             -> conv ns (transposeVal i j a) (p' @@ j)
++      (p,VPLam i' a')            -> conv ns (p @@ j) (transposeVal i' j a')
+       (VAppFormula u x,VAppFormula u' x') -> conv ns (u,x) (u',x')
+       -- (VTrans (VPLam i (VPathP _ _ _)) _ _,_) -> conv ns (u @@ j) (v @@ j)
+       -- (_,VTrans (VPLam i (VPathP _ _ _)) _ _) -> conv ns (u @@ j) (v @@ j)
+@@ -1131,7 +1251,9 @@ instance Normal Env where
+   normal ns (Env (rho,vs,fs,os)) = Env (normal ns (rho,vs,fs,os))
+ 
+ instance Normal Val where
+-  normal ns v = case v of
++  normal ns v = v `seq` request quoting (valID v : map internString ns) (normalValue ns v)
++
++normalValue ns v = case v of
+     VU                  -> VU
+     Ter (Lam x t u) e   ->
+       let w = eval e t
+diff --git a/GNUmakefile b/GNUmakefile
+index 1ced18b..019ab9a 100644
+--- a/GNUmakefile
++++ b/GNUmakefile
+@@ -9,7 +9,7 @@ HAPPY ?= happy
+ BNFC ?= bnfc
+ # or:
+ # GHC = cabal exec ghc --
+-INPUT = CTT.hs Connections.hs Eval.hs Main.hs Resolver.hs TypeChecker.hs
++INPUT = Memo.hs Capture.hs Requests.hs Observe.hs CTT.hs Connections.hs Eval.hs Main.hs Resolver.hs TypeChecker.hs
+ GRAMMAR = Exp.cf
+ GRAMMAR_X_FILES = Exp/Lex.x
+ GRAMMAR_Y_FILES = Exp/Par.y
+@@ -19,7 +19,7 @@ GRAMMAR_HS_FILES += $(GRAMMAR_X_FILES:.x=.hs)
+ GRAMMAR_HS_FILES += $(GRAMMAR_Y_FILES:.y=.hs)
+ GRAMMAR_OBJECT_FILES = $(GRAMMAR_HS_FILES:.hs=.o)
+ PROFILING = # -prof -fprof-auto
+-GHCOPTIONS = -O2 -rtsopts -v0 -fno-full-laziness $(PROFILING)
++GHCOPTIONS = -O2 -rtsopts -v0 -fno-full-laziness -fno-cse $(PROFILING)
+ 
+ all: build-Makefile cubical
+ 
+diff --git a/Main.hs b/Main.hs
+index eb70589..0b7a4fb 100644
+--- a/Main.hs
++++ b/Main.hs
+@@ -9,7 +9,9 @@ import qualified Data.Text as T
+ import qualified Data.Text.IO as IO
+ import System.IO
+ 
++import Control.Monad (when,unless,foldM)
+ import Control.Monad.Reader
++import Control.Exception (catch, SomeException)
+ import qualified Control.Exception as E
+ import Data.List
+ import Data.Time
+@@ -29,6 +31,10 @@ import Exp.Layout
+ import Exp.ErrM
+ 
+ import CTT
++import Observe (observe)
++import qualified Memo
++import Control.Concurrent (forkIO,killThread,threadDelay)
++import Control.Monad (forever)
+ import Resolver
+ import qualified TypeChecker as TC
+ import qualified Eval as E
+@@ -74,6 +80,7 @@ settings ns = Settings
+ 
+ main :: IO ()
+ main = do
++  hSetBuffering stdout LineBuffering
+   args <- getArgs
+   case getOpt Permute options args of
+     (flags,files,[])
+@@ -216,21 +223,28 @@ exec flags f names tenv batchmode str' k =
+               Left err -> do outputStrLn (strinit ++ "Could not type-check: " ++ err)
+                              k
+               Right _  -> do
++                liftIO Memo.startCommand
+                 start <- liftIO getCurrentTime
+                 let e = mod $ E.eval (TC.env tenv) body
+-                -- Let's not crash if the evaluation raises an error:
+-                -- Use layoutCompact for now, if we want prettier printing use something nicer
+-                when (Full `elem` flags) $
+-                  liftIO $ catch (renderIOEmacsSafe stdout (layoutCompact (pretty strinit <+> pretty msg <+> showVal e <+> pretty "\n")))
+-                                 (\e -> putStrLn ("Exception: " ++
+-                                                  show (e :: SomeException)))
+-                when (Full `notElem` flags) $
+-                  liftIO $ catch (putStrLn (strinit ++ shrink (msg ++ show (showVal e))))
+-                                 (\e -> putStrLn ("Exception: " ++
+-                                                  show (e :: SomeException)))
+-                liftIO $ catch (putStrLn ("#hcomps: " ++ show (countHComp e)))
+-                               (\e -> putStrLn ("Exception: " ++
+-                                                show (e :: SomeException)))
++                witness <- liftIO $ lookupEnv "CUBICAL_NF"
++                case witness of
++                  Just path -> liftIO $ do
++                    timer <- forkIO $ forever (threadDelay 5000000 >> Memo.snapshot)
++                    observe path e `E.finally` (killThread timer >> Memo.snapshot)
++                  Nothing -> do
++                    -- Let's not crash if the evaluation raises an error:
++                    -- Use layoutCompact for now, if we want prettier printing use something nicer
++                    when (Full `elem` flags) $
++                      liftIO $ catch (renderIOEmacsSafe stdout (layoutCompact (pretty strinit <+> pretty msg <+> showVal e <+> pretty "\n")))
++                                     (\e -> putStrLn ("Exception: " ++
++                                                      show (e :: SomeException)))
++                    when (Full `notElem` flags) $
++                      liftIO $ catch (putStrLn (strinit ++ shrink (msg ++ show (showVal e))))
++                                     (\e -> putStrLn ("Exception: " ++
++                                                      show (e :: SomeException)))
++                    liftIO $ catch (putStrLn ("#hcomps: " ++ show (countHComp e)))
++                                   (\e -> putStrLn ("Exception: " ++
++                                                    show (e :: SomeException)))
+ --                 liftIO $ IO.writeFile "asdf.txt" (renderStrict (layoutCompact (showVal e)))
+                 stop <- liftIO getCurrentTime
+                 -- Compute time and print nicely
+diff --git a/Memo.hs b/Memo.hs
+new file mode 100644
+index 0000000..9f42dc2
+--- /dev/null
++++ b/Memo.hs
+@@ -0,0 +1,122 @@
++{-# LANGUAGE BangPatterns, ExistentialQuantification #-}
++{-# OPTIONS_GHC -fno-cse -fno-full-laziness #-}
++module Memo (Table, table, memo, nodeID, intern, internString, mix, keyed,
++             lookupSlot, storeSlot, startCommand, snapshot, markSkip) where
++
++import Control.Concurrent
++import Control.Monad
++import Data.Array.IO (IOArray, newArray)
++import Data.Array.Base (unsafeRead, unsafeWrite)
++import Data.Bits
++import Data.Char (ord)
++import Data.IORef
++import Data.List (foldl')
++import System.IO.Unsafe
++import System.Mem.StableName
++
++-- Direct-mapped bounded tables. The hash only selects a slot. Equality of the
++-- complete typed key is required even when the slot already contains a value.
++data Slot k v = Vacant | Slot !k v
++data Table k v = Table !Int !(IOArray Int (Slot k v)) !(IORef (Int,Int))
++
++{-# NOINLINE registry #-}
++registry :: IORef [(String, IO (), IO (Int,Int))]
++registry = unsafePerformIO (newIORef [])
++
++{-# NOINLINE table #-}
++table :: String -> Int -> Table k v
++table label bits = unsafePerformIO $ do
++  let n = 1 `shiftL` bits
++  slots <- newArray (0,n-1) Vacant
++  stats <- newIORef (0,0)
++  let clear = mapM_ (\i -> unsafeWrite slots i Vacant) [0..n-1] >> writeIORef stats (0,0)
++  atomicModifyIORef' registry (\rs -> ((label,clear,readIORef stats):rs,()))
++  pure (Table (n-1) slots stats)
++
++-- Disjointness can itself demand a nested nominal operation. Resolve it
++-- before installing an atomic update that would wait on its own counter.
++bump ref !hit = atomicModifyIORef' ref $ \(h,m) ->
++  let !a = h + fromEnum hit; !b = m + fromEnum (not hit) in ((a,b),())
++
++{-# INLINE lookupSlot #-}
++lookupSlot :: Eq k => Table k v -> Int -> k -> IO (Maybe v)
++lookupSlot (Table mask slots _) !h !k = do
++  item <- unsafeRead slots (h .&. mask)
++  pure $ case item of { Slot old v | old == k -> Just v; _ -> Nothing }
++{-# INLINE storeSlot #-}
++storeSlot :: Table k v -> Int -> k -> v -> IO ()
++storeSlot (Table mask slots _) !h !k v = unsafeWrite slots (h .&. mask) (Slot k v)
++
++{-# NOINLINE memo #-}
++memo :: Eq k => Table k v -> Int -> k -> v -> v
++memo t@(Table _ _ c) !h !k val = unsafePerformIO $ do
++  found <- lookupSlot t h k
++  case found of
++    Just v -> bump c True >> pure v
++    Nothing -> do
++      bump c False
++      -- Nominal restriction can re-enter the same denotational request by a
++      -- shorter route. Publishing an in-progress thunk would tie a black hole.
++      val `seq` storeSlot t h k val
++      pure val
++
++{-# NOINLINE serial #-}
++serial :: IORef Int
++serial = unsafePerformIO (newIORef 0)
++freshID = atomicModifyIORef' serial $ \n -> let !m = n+1 in (m,m)
++
++data Identity = forall a. Identity !(StableName a)
++instance Eq Identity where Identity a == Identity b = eqStableName a b
++{-# NOINLINE identities #-}
++identities :: Table Identity Int
++identities = table "identity" 17
++-- Taking the name of an argument thunk must not force a cap or a discarded
++-- wall. Updating a thunk can cause a miss, never an erroneous hit.
++{-# NOINLINE nodeID #-}
++nodeID :: a -> Int
++nodeID x = unsafePerformIO $ do
++  s <- makeStableName x
++  let h = hashStableName s; k = Identity s
++  found <- lookupSlot identities h k
++  case found of
++    Just n -> pure n
++    Nothing -> do n <- freshID; storeSlot identities h k n; pure n
++
++mix :: Int -> Int -> Int
++mix a b = (a * 16777619) `xor` b
++keyed :: [Int] -> Int
++keyed = foldl' mix 2166136261
++
++{-# NOINLINE indexes #-}
++indexes :: Table [Int] Int
++indexes = table "intern" 16
++{-# NOINLINE strings #-}
++strings :: Table String Int
++strings = table "string" 13
++{-# NOINLINE allocate #-}
++allocate t !h !k = unsafePerformIO $ do
++  v <- lookupSlot t h k
++  case v of
++    Just i -> pure i
++    Nothing -> do i <- freshID; storeSlot t h k i; pure i
++
++intern xs = allocate indexes (keyed xs) xs
++internString s = allocate strings (foldl' (\h c -> mix h (ord c)) 0 s) s
++
++{-# NOINLINE skips #-}
++skips :: IORef (Int,Int)
++skips = unsafePerformIO (newIORef (0,0))
++{-# NOINLINE markSkip #-}
++markSkip :: Bool -> a -> a
++markSkip b a = unsafePerformIO (bump skips b >> pure a)
++
++snapshot = do
++  rs <- readIORef registry
++  let emit n (h,m) = putStrLn ("counter " ++ n ++ " " ++ show h ++ " " ++ show m)
++  mapM_ (\(n,_,get) -> get >>= emit n) rs
++  readIORef skips >>= emit "supportSkip"
++
++startCommand = do
++  rs <- readIORef registry
++  mapM_ (\(_,clear,_) -> clear) rs
++  writeIORef skips (0,0)
+diff --git a/Observe.hs b/Observe.hs
+new file mode 100644
+index 0000000..e278622
+--- /dev/null
++++ b/Observe.hs
+@@ -0,0 +1,131 @@
++{-# LANGUAGE BangPatterns #-}
++-- A deterministic postorder encoding. Every record includes its constructor,
++-- scalar fields and all child IDs. Compare files byte-for-byte across runs.
++module Observe (observe) where
++
++import CTT
++import Connections
++import Control.Exception (evaluate)
++import Control.Monad (when)
++import Data.IORef
++import qualified Data.IntMap.Strict as I
++import qualified Data.Map.Strict as M
++import qualified Data.Set as S
++import Data.List (elemIndex,sort,sortOn)
++import System.IO
++import System.Mem.StableName
++
++type Seen a b = IORef (I.IntMap [(StableName a,b)])
++byIdentity :: Seen a b -> a -> IO b -> IO b
++byIdentity ref !x action = do
++  sn <- makeStableName x
++  m <- readIORef ref
++  let h = hashStableName sn
++  case I.lookup h m >>= lookup sn of
++    Just y -> pure y
++    Nothing -> do
++      !y <- action
++      modifyIORef' ref (I.insertWith (++) h [(sn,y)])
++      pure y
++
++data Dim = Bound Int | Source String | Free Int deriving (Eq,Ord,Show)
++dimension ds n = case elemIndex n ds of
++  Just i -> Bound i
++  Nothing -> case n of { Name s -> Source s; Gen i -> Free i }
++
++formula ds p = case p of
++  Dir d -> show d
++  Atom n -> show (dimension ds n)
++  NegAtom n -> "~" ++ show (dimension ds n)
++  a :/\: b -> show ("meet",formula ds a,formula ds b)
++  a :\/: b -> show ("join",formula ds a,formula ds b)
++
++observe :: FilePath -> Val -> IO ()
++observe path value = withFile path WriteMode $ \out -> do
++  trees <- evaluate (countHComp value)
++  putStrLn ("tree_hcomp=" ++ show trees)
++  records <- newIORef M.empty
++  terms <- newIORef I.empty
++  contexts <- newIORef I.empty
++  groups <- newIORef I.empty
++  hcomps <- newIORef I.empty
++  heapCount <- newIORef (0::Int)
++  structuralCount <- newIORef (0::Int)
++  let record tag fields kids = do
++        m <- readIORef records
++        let key = (tag,fields,kids)
++        case M.lookup key m of
++          Just i -> pure i
++          Nothing -> do
++            let !i = M.size m
++            writeIORef records $! M.insert key i m
++            when (tag == "VHComp") $ modifyIORef' structuralCount (+1)
++            hPrint out key
++            pure i
++      term t = byIdentity terms t $ record "code" [show t] []
++      ctxt c = byIdentity contexts c $ case c of
++        Empty -> record "Empty" [] []
++        Upd x e -> ctxt e >>= \i -> record "Upd" [x] [i]
++        Sub n e -> ctxt e >>= \i -> record "Sub" [show (dimension [] n)] [i]
++        Def l ts e -> do
++          i <- ctxt e
++          g <- byIdentity groups ts $ record "decls" [show ts] []
++          record "Def" [show l] [g,i]
++      go ns ds v = do
++        let node tag xs = mapM (go ns ds) xs >>= record tag []
++            form = formula ds
++            sys dims (Sys walls) = do
++              let key f = sort [(dimension dims n,show d) | (n,d) <- M.toList f]
++              ids <- mapM (\(f,w) -> go ns dims w >>= \i ->
++                                     record "side" [show f] [i])
++                       (sortOn fst [(key f,w) | (f,w) <- walls])
++              record "system" [] ids
++            systemNode tag xs walls = do
++              is <- mapM (go ns ds) xs
++              ws <- sys ds walls
++              record tag [] (is ++ [ws])
++            box tag i a u ws = do
++              t <- go ns (if tag == "VComp" then i:ds else ds) a
++              cap <- go ns ds u
++              walls <- sys (i:ds) ws
++              record tag [] [t,cap,walls]
++        case v of
++          VU -> node "VU" []
++          Ter t (Env (c,vs,fs,Nameless os)) -> do
++            k <- term t
++            j <- ctxt c
++            xs <- mapM (go ns ds) vs
++            record "closure" (show (S.toAscList os):map form fs) (k:j:xs)
++          VPi a b -> node "VPi" [a,b]
++          VSigma a b -> node "VSigma" [a,b]
++          VPair a b -> node "VPair" [a,b]
++          VCon n vs -> mapM (go ns ds) vs >>= record "VCon" [n]
++          VPCon n t vs fs -> mapM (go ns ds) (t:vs) >>= record "VPCon" (n:map form fs)
++          VPathP a b c -> node "VPathP" [a,b,c]
++          VPLam i b -> go ns (i:ds) b >>= \x -> record "VPLam" [] [x]
++          VGlue a ws -> systemNode "VGlue" [a] ws
++          VGlueElem a ws -> systemNode "VGlueElem" [a] ws
++          VUnGlueElem u a ws -> systemNode "VUnGlueElem" [u,a] ws
++          VUnGlueElemU u a ws -> systemNode "VUnGlueElemU" [u,a] ws
++          VHCompU u ws -> systemNode "VHCompU" [u] ws
++          VHComp i a u ws -> do
++            byIdentity hcomps v (modifyIORef' heapCount (+1))
++            box "VHComp" i a u ws
++          VComp i a u ws -> box "VComp" i a u ws
++          VTrans a p u -> mapM (go ns ds) [a,u] >>= record "VTrans" [form p]
++          VVar x a -> go ns ds a >>= \t -> record "VVar" [show (maybe (Left x) Right (elemIndex x ns))] [t]
++          VOpaque x a -> go ns ds a >>= \t -> record "VOpaque" [x] [t]
++          VFst a -> node "VFst" [a]
++          VSnd a -> node "VSnd" [a]
++          VSplit a b -> node "VSplit" [a,b]
++          VApp a b -> node "VApp" [a,b]
++          VAppFormula a p -> go ns ds a >>= \x -> record "VAppFormula" [form p] [x]
++          VLam x a b -> do
++            t <- go ns ds a
++            u <- go (x:ns) ds b
++            record "VLam" [] [t,u]
++  root <- go [] [] value
++  hPrint out ("root",root)
++  putStrLn . ("heap_hcomp=" ++) . show =<< readIORef heapCount
++  putStrLn . ("structural_hcomp=" ++) . show =<< readIORef structuralCount
++  putStrLn . ("structural_nodes=" ++) . show . M.size =<< readIORef records
+diff --git a/Requests.hs b/Requests.hs
+new file mode 100644
+index 0000000..0bc4387
+--- /dev/null
++++ b/Requests.hs
+@@ -0,0 +1,128 @@
++{-# LANGUAGE BangPatterns #-}
++{-# OPTIONS_GHC -fno-cse -fno-full-laziness #-}
++module Requests where
++
++import CTT
++import Connections
++import Capture
++import Memo
++import Data.Bits
++import Data.Word
++import System.IO.Unsafe (unsafePerformIO)
++
++-- The bound also caps retention of results that close over large input graphs.
++{-# NOINLINE evaluations #-}
++evaluations = table "eval" 13 :: Table [Int] Val
++{-# NOINLINE systems #-}
++systems = table "evalSystem" 10 :: Table [Int] (System Val)
++{-# NOINLINE homogeneous #-}
++homogeneous = table "hcomp" 10 :: Table [Int] Val
++{-# NOINLINE composite #-}
++composite = table "comp" 9 :: Table [Int] Val
++{-# NOINLINE filling #-}
++filling = table "fill" 9 :: Table [Int] Val
++{-# NOINLINE transport #-}
++transport = table "transp" 10 :: Table [Int] Val
++{-# NOINLINE glueTransport #-}
++glueTransport = table "transGlue" 9 :: Table [Int] Val
++{-# NOINLINE actions #-}
++actions = table "act" 14 :: Table [Int] Val
++{-# NOINLINE restrictions #-}
++restrictions = table "face" 14 :: Table [Int] Val
++{-# NOINLINE swapping #-}
++swapping = table "swap" 12 :: Table [Int] Val
++{-# NOINLINE quoting #-}
++quoting = table "normal" 13 :: Table [Int] Val
++{-# NOINLINE support #-}
++support = table "support" 15 :: Table Int Word64
++{-# NOINLINE envFaces #-}
++envFaces = table "envFace" 12 :: Table [Int] Env
++
++request t ks = memo t (keyed ks) ks
++boxRequest tab i a u ws extra v =
++  let prefix = [nameID i,nodeID a,nodeID u]
++  in memo tab (keyed prefix) (prefix ++ [wallsID ws] ++ extra) v
++
++dimBit (Gen i) = bit (i .&. 63)
++dimBit (Name _) = bit 63
++
++-- Summaries are upper bounds. Unknown children include every dimension.
++-- A cold query inspects just the root and its direct references. Only share
++-- a disjoint smart action across constructors stable under re-evaluation.
++known v = unsafePerformIO $ do
++  let !k = nodeID v
++  found <- lookupSlot childBounds k k
++  pure $ maybe maxBound id found
++{-# NOINLINE childBounds #-}
++childBounds = table "childBounds" 15 :: Table Int Word64
++{-# NOINLINE learned #-}
++learned = table "freeMask" 15 :: Table Int Word64
++
++-- Compute a tighter upper bound after a negative occurrence query, when
++-- upstream has already visited the entire value. Bound-coordinate shortcuts
++-- deliberately leave the unvisited parts of the box lazy.
++learnAbsent x v = case v of
++  VPLam i _ | i == x -> False
++  VHComp i _ _ _ | i == x -> False
++  VComp i _ _ _ | i == x -> False
++  _ -> unsafePerformIO $ do
++    let !m = profile known v
++        !k = valID v
++        !h = nodeID v
++    if m == maxBound then pure () else do
++      storeSlot childBounds h h m
++      storeSlot learned k k m
++    pure False
++
++{-# NOINLINE mightOccur #-}
++mightOccur i v = unsafePerformIO $ do
++  let !k = valID v
++  info <- lookupSlot learned k k
++  pure $ case info of { Just m -> m .&. dimBit i /= 0; Nothing -> True }
++
++summary Renamed{} = maxBound
++summary (Restricted _ _ root _ _) = summary root
++summary !v =
++  let !k = valID v
++      bound = case v of
++        VU -> 0
++        Ter{} -> profile known v
++        VCon{} -> profile known v
++        VPair{} -> profile known v
++        VPi{} -> profile known v
++        VSigma{} -> profile known v
++        VPathP{} -> profile known v
++        VPLam{} -> profile known v
++        VVar{} -> profile known v
++        VOpaque{} -> profile known v
++        VLam{} -> profile known v
++        _ -> maxBound
++  in memo support k k bound
++{-# NOINLINE actRequest #-}
++actRequest raw smart !v (i,p) =
++  let !k = valID v
++      absent = summary v .&. dimBit i == 0
++  in markSkip absent $ if absent then v else
++       request actions [fromEnum smart,k,nameID i,formulaID p] (raw smart v (i,p))
++
++{-# NOINLINE occurrences #-}
++occurrences = table "occurs" 15 :: Table [Int] Bool
++{-# NOINLINE envActions #-}
++envActions = table "envAct" 12 :: Table [Int] Env
++{-# NOINLINE envSwaps #-}
++envSwaps = table "envSwap" 11 :: Table [Int] Env
++-- The lists inside Env are intentionally lazy. Sharing the transformation
++-- here gives two restrictions the very same captured argument thunks.
++onEnv t op rho raw = request t (nodeID rho : op) raw
++
++-- Here the composition dimension is abstracted in each path. No generated
++-- binder belongs in the lookup key. The cold lookup leaves wall values lazy.
++{-# NOINLINE pathBoxes #-}
++pathBoxes = table "hcompLine" 10 :: Table [Int] Val
++memoPathBox a u ws v =
++  let prefix = [nodeID a,nodeID u]
++  in memo pathBoxes (keyed prefix) (prefix ++ [wallsID ws]) v
++
++{-# NOINLINE constants #-}
++constants = table "constructor" 8 :: Table String Val
++ground c = memo constants (internString c) c (VCon c [])
+diff --git a/build-exp.sh b/build-exp.sh
+new file mode 100755
+index 0000000..487335e
+--- /dev/null
++++ b/build-exp.sh
+@@ -0,0 +1,11 @@
++#!/usr/bin/env bash
++set -euo pipefail
++root=${CTT_ROOT:-$HOME/cubicaltt-exp}
++export PATH="$HOME/.ghcup/bin:$root/tools/usr/bin:$PATH"
++pretty="$root/tools/prettyprinter-1.7.1"
++bnfc --haskell -d Exp.cf
++alex -t "$root/tools/usr/share/alex" -g Exp/Lex.x
++happy -t "$root/tools/usr/share/happy-lib" -gca Exp/Par.y
++mkdir -p "$root/pids"
++echo "$$" >"$root/pids/ghc-$(basename "$PWD")-$$.pid"
++exec "${GHC:-ghc}" --make -j3 -O2 -fno-full-laziness -fno-cse -rtsopts -w -I"$pretty/misc" -i"$pretty/src" Main.hs -o cubical
+diff --git a/checks/MemoChecks.hs b/checks/MemoChecks.hs
+new file mode 100644
+index 0000000..b0556e1
+--- /dev/null
++++ b/checks/MemoChecks.hs
+@@ -0,0 +1,50 @@
++module MemoChecks (main) where
++
++import Control.Exception (evaluate)
++import Control.Monad (unless)
++import Data.IORef
++import qualified Data.Map as M
++import CTT
++import Connections
++import Eval
++import qualified Memo
++
++-- Read the arguments from IO on each call so host-language sharing cannot
++-- turn two evaluator requests into two reads of one result thunk.
++twice ref op = do
++  x <- readIORef ref >>= evaluate . op
++  y <- readIORef ref >>= evaluate . op
++  unless (valID x == valID y) (error "repeated request did not reuse its result")
++
++main = do
++  Memo.startCommand
++  let i = Gen 8001
++      j = Gen 8002
++      k = Gen 8003
++      base = VCon "base" []
++      other = VCon "other" []
++      typ = Ter (HSum (Loc "memoChecks" (1,1)) "C" True
++                     [OLabel "base" [],OLabel "other" []]) emptyEnv
++      walls = Sys [(j ~> One,base)]
++      box (axis,a,cap,ws) = hcomp axis a cap ws
++      transported (axis,a,cap,eqs,psi) = transGlue axis a eqs psi cap
++  boxArgs <- newIORef (i,typ,base,walls)
++  twice boxArgs box
++  different <- evaluate (box (i,typ,other,walls))
++  case different of
++    VHComp _ _ (VCon "other" []) _ -> pure ()
++    _ -> error "different cap incorrectly reused a cached result"
++  glueArgs <- newIORef (i,typ,glueElem base emptySystem,emptySystem,Dir Zero)
++  twice glueArgs transported
++  let n = VVar "p" (VPathP (constPath typ) base other)
++      blocked = VAppFormula n (Atom i)
++      renamed = transposeVal i k blocked
++      endpoint = face renamed (k ~> One)
++      corners = M.fromList [(j,Zero),(k,One)]
++  unless (endpoint == other && face renamed corners == other &&
++          face (face renamed (j ~> Zero)) (k ~> One) == other)
++    (error "endpoint or fresh-permutation pullback")
++  case blocked of
++    VAppFormula _ (Atom a) | a == i -> pure ()
++    _ -> error "restricting a consumer changed the generic source"
++  Memo.snapshot
+diff --git a/checks/memoFaces.ctt b/checks/memoFaces.ctt
+new file mode 100644
+index 0000000..9a40722
+--- /dev/null
++++ b/checks/memoFaces.ctt
+@@ -0,0 +1,21 @@
++module memoFaces where
++
++data bit = off | on
++data C = base
++       | loop <i> [ (i=0) -> base, (i=1) -> base ]
++
++Path (A : U) (a b : A) : U = PathP (<_> A) a b
++id (A : U) (x : A) : A = x
++ignore (A B : U) (x : A) (y : B) : A = x
++
++box (i : C) : C = hcomp C i []
++loopPath : Path C base base = <i> loop{C} @ i
++square : Path (Path C base base) loopPath loopPath =
++  <i j> loop{C} @ j
++diagonal : Path C base base = <i> square @ i @ i
++turn : Path C base base = <i> diagonal @ -i
++ignored : C = ignore C bit (box base) on
++
++-- Both endpoints specialise the same blocked application in a higher-order context.
++ends (p : Path C base base) : (z : C) * C = (p @ 0,p @ 1)
++observed : (z : C) * C = ends turn
+diff --git a/cubicaltt.cabal b/cubicaltt.cabal
+index f4f8240..e891a4d 100644
+--- a/cubicaltt.cabal
++++ b/cubicaltt.cabal
+@@ -19,6 +19,10 @@ cabal-version:       >=1.10
+ executable cubical
+   main-is:             Main.hs
+   other-modules:
++    Memo,
++    Capture,
++    Requests,
++    Observe,
+     Connections,
+     CTT,
+     Eval,
+@@ -57,5 +61,5 @@ executable cubical
+   -- hs-source-dirs:
+   build-tools:         alex, happy, bnfc
+   default-language:    Haskell2010
+-  ghc-options: -O2 -rtsopts -v0 -fno-full-laziness
++  ghc-options: -O2 -rtsopts -v0 -fno-full-laziness -fno-cse
+                -- -prof -fprof-auto

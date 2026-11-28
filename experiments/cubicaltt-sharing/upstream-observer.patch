@@ -1,0 +1,234 @@
+diff --git a/Connections.hs b/Connections.hs
+index aa46705..d79e181 100644
+--- a/Connections.hs
++++ b/Connections.hs
+@@ -3,7 +3,7 @@
+ module Connections where
+ 
+ import Control.Applicative
+-import Data.List hiding (insert)
++import Data.List hiding (insert,singleton)
+ import Data.Map (Map,(!),fromList,toList
+                 ,unionWith,singleton,foldrWithKey,assocs
+                 ,member,notMember)
+diff --git a/Main.hs b/Main.hs
+index eb70589..f24f6c9 100644
+--- a/Main.hs
++++ b/Main.hs
+@@ -9,7 +9,9 @@ import qualified Data.Text as T
+ import qualified Data.Text.IO as IO
+ import System.IO
+ 
++import Control.Monad (when,unless,foldM)
+ import Control.Monad.Reader
++import Control.Exception (catch, SomeException)
+ import qualified Control.Exception as E
+ import Data.List
+ import Data.Time
+@@ -29,6 +31,7 @@ import Exp.Layout
+ import Exp.ErrM
+ 
+ import CTT
++import Observe (observe)
+ import Resolver
+ import qualified TypeChecker as TC
+ import qualified Eval as E
+@@ -74,6 +77,7 @@ settings ns = Settings
+ 
+ main :: IO ()
+ main = do
++  hSetBuffering stdout LineBuffering
+   args <- getArgs
+   case getOpt Permute options args of
+     (flags,files,[])
+@@ -218,19 +222,23 @@ exec flags f names tenv batchmode str' k =
+               Right _  -> do
+                 start <- liftIO getCurrentTime
+                 let e = mod $ E.eval (TC.env tenv) body
+-                -- Let's not crash if the evaluation raises an error:
+-                -- Use layoutCompact for now, if we want prettier printing use something nicer
+-                when (Full `elem` flags) $
+-                  liftIO $ catch (renderIOEmacsSafe stdout (layoutCompact (pretty strinit <+> pretty msg <+> showVal e <+> pretty "\n")))
+-                                 (\e -> putStrLn ("Exception: " ++
+-                                                  show (e :: SomeException)))
+-                when (Full `notElem` flags) $
+-                  liftIO $ catch (putStrLn (strinit ++ shrink (msg ++ show (showVal e))))
+-                                 (\e -> putStrLn ("Exception: " ++
+-                                                  show (e :: SomeException)))
+-                liftIO $ catch (putStrLn ("#hcomps: " ++ show (countHComp e)))
+-                               (\e -> putStrLn ("Exception: " ++
+-                                                show (e :: SomeException)))
++                witness <- liftIO $ lookupEnv "CUBICAL_NF"
++                case witness of
++                  Just path -> liftIO $ observe path e
++                  Nothing -> do
++                    -- Let's not crash if the evaluation raises an error:
++                    -- Use layoutCompact for now, if we want prettier printing use something nicer
++                    when (Full `elem` flags) $
++                      liftIO $ catch (renderIOEmacsSafe stdout (layoutCompact (pretty strinit <+> pretty msg <+> showVal e <+> pretty "\n")))
++                                     (\e -> putStrLn ("Exception: " ++
++                                                      show (e :: SomeException)))
++                    when (Full `notElem` flags) $
++                      liftIO $ catch (putStrLn (strinit ++ shrink (msg ++ show (showVal e))))
++                                     (\e -> putStrLn ("Exception: " ++
++                                                      show (e :: SomeException)))
++                    liftIO $ catch (putStrLn ("#hcomps: " ++ show (countHComp e)))
++                                   (\e -> putStrLn ("Exception: " ++
++                                                    show (e :: SomeException)))
+ --                 liftIO $ IO.writeFile "asdf.txt" (renderStrict (layoutCompact (showVal e)))
+                 stop <- liftIO getCurrentTime
+                 -- Compute time and print nicely
+diff --git a/Observe.hs b/Observe.hs
+new file mode 100644
+index 0000000..e278622
+--- /dev/null
++++ b/Observe.hs
+@@ -0,0 +1,131 @@
++{-# LANGUAGE BangPatterns #-}
++-- A deterministic postorder encoding. Every record includes its constructor,
++-- scalar fields and all child IDs. Compare files byte-for-byte across runs.
++module Observe (observe) where
++
++import CTT
++import Connections
++import Control.Exception (evaluate)
++import Control.Monad (when)
++import Data.IORef
++import qualified Data.IntMap.Strict as I
++import qualified Data.Map.Strict as M
++import qualified Data.Set as S
++import Data.List (elemIndex,sort,sortOn)
++import System.IO
++import System.Mem.StableName
++
++type Seen a b = IORef (I.IntMap [(StableName a,b)])
++byIdentity :: Seen a b -> a -> IO b -> IO b
++byIdentity ref !x action = do
++  sn <- makeStableName x
++  m <- readIORef ref
++  let h = hashStableName sn
++  case I.lookup h m >>= lookup sn of
++    Just y -> pure y
++    Nothing -> do
++      !y <- action
++      modifyIORef' ref (I.insertWith (++) h [(sn,y)])
++      pure y
++
++data Dim = Bound Int | Source String | Free Int deriving (Eq,Ord,Show)
++dimension ds n = case elemIndex n ds of
++  Just i -> Bound i
++  Nothing -> case n of { Name s -> Source s; Gen i -> Free i }
++
++formula ds p = case p of
++  Dir d -> show d
++  Atom n -> show (dimension ds n)
++  NegAtom n -> "~" ++ show (dimension ds n)
++  a :/\: b -> show ("meet",formula ds a,formula ds b)
++  a :\/: b -> show ("join",formula ds a,formula ds b)
++
++observe :: FilePath -> Val -> IO ()
++observe path value = withFile path WriteMode $ \out -> do
++  trees <- evaluate (countHComp value)
++  putStrLn ("tree_hcomp=" ++ show trees)
++  records <- newIORef M.empty
++  terms <- newIORef I.empty
++  contexts <- newIORef I.empty
++  groups <- newIORef I.empty
++  hcomps <- newIORef I.empty
++  heapCount <- newIORef (0::Int)
++  structuralCount <- newIORef (0::Int)
++  let record tag fields kids = do
++        m <- readIORef records
++        let key = (tag,fields,kids)
++        case M.lookup key m of
++          Just i -> pure i
++          Nothing -> do
++            let !i = M.size m
++            writeIORef records $! M.insert key i m
++            when (tag == "VHComp") $ modifyIORef' structuralCount (+1)
++            hPrint out key
++            pure i
++      term t = byIdentity terms t $ record "code" [show t] []
++      ctxt c = byIdentity contexts c $ case c of
++        Empty -> record "Empty" [] []
++        Upd x e -> ctxt e >>= \i -> record "Upd" [x] [i]
++        Sub n e -> ctxt e >>= \i -> record "Sub" [show (dimension [] n)] [i]
++        Def l ts e -> do
++          i <- ctxt e
++          g <- byIdentity groups ts $ record "decls" [show ts] []
++          record "Def" [show l] [g,i]
++      go ns ds v = do
++        let node tag xs = mapM (go ns ds) xs >>= record tag []
++            form = formula ds
++            sys dims (Sys walls) = do
++              let key f = sort [(dimension dims n,show d) | (n,d) <- M.toList f]
++              ids <- mapM (\(f,w) -> go ns dims w >>= \i ->
++                                     record "side" [show f] [i])
++                       (sortOn fst [(key f,w) | (f,w) <- walls])
++              record "system" [] ids
++            systemNode tag xs walls = do
++              is <- mapM (go ns ds) xs
++              ws <- sys ds walls
++              record tag [] (is ++ [ws])
++            box tag i a u ws = do
++              t <- go ns (if tag == "VComp" then i:ds else ds) a
++              cap <- go ns ds u
++              walls <- sys (i:ds) ws
++              record tag [] [t,cap,walls]
++        case v of
++          VU -> node "VU" []
++          Ter t (Env (c,vs,fs,Nameless os)) -> do
++            k <- term t
++            j <- ctxt c
++            xs <- mapM (go ns ds) vs
++            record "closure" (show (S.toAscList os):map form fs) (k:j:xs)
++          VPi a b -> node "VPi" [a,b]
++          VSigma a b -> node "VSigma" [a,b]
++          VPair a b -> node "VPair" [a,b]
++          VCon n vs -> mapM (go ns ds) vs >>= record "VCon" [n]
++          VPCon n t vs fs -> mapM (go ns ds) (t:vs) >>= record "VPCon" (n:map form fs)
++          VPathP a b c -> node "VPathP" [a,b,c]
++          VPLam i b -> go ns (i:ds) b >>= \x -> record "VPLam" [] [x]
++          VGlue a ws -> systemNode "VGlue" [a] ws
++          VGlueElem a ws -> systemNode "VGlueElem" [a] ws
++          VUnGlueElem u a ws -> systemNode "VUnGlueElem" [u,a] ws
++          VUnGlueElemU u a ws -> systemNode "VUnGlueElemU" [u,a] ws
++          VHCompU u ws -> systemNode "VHCompU" [u] ws
++          VHComp i a u ws -> do
++            byIdentity hcomps v (modifyIORef' heapCount (+1))
++            box "VHComp" i a u ws
++          VComp i a u ws -> box "VComp" i a u ws
++          VTrans a p u -> mapM (go ns ds) [a,u] >>= record "VTrans" [form p]
++          VVar x a -> go ns ds a >>= \t -> record "VVar" [show (maybe (Left x) Right (elemIndex x ns))] [t]
++          VOpaque x a -> go ns ds a >>= \t -> record "VOpaque" [x] [t]
++          VFst a -> node "VFst" [a]
++          VSnd a -> node "VSnd" [a]
++          VSplit a b -> node "VSplit" [a,b]
++          VApp a b -> node "VApp" [a,b]
++          VAppFormula a p -> go ns ds a >>= \x -> record "VAppFormula" [form p] [x]
++          VLam x a b -> do
++            t <- go ns ds a
++            u <- go (x:ns) ds b
++            record "VLam" [] [t,u]
++  root <- go [] [] value
++  hPrint out ("root",root)
++  putStrLn . ("heap_hcomp=" ++) . show =<< readIORef heapCount
++  putStrLn . ("structural_hcomp=" ++) . show =<< readIORef structuralCount
++  putStrLn . ("structural_nodes=" ++) . show . M.size =<< readIORef records
+diff --git a/build-exp.sh b/build-exp.sh
+new file mode 100755
+index 0000000..487335e
+--- /dev/null
++++ b/build-exp.sh
+@@ -0,0 +1,11 @@
++#!/usr/bin/env bash
++set -euo pipefail
++root=${CTT_ROOT:-$HOME/cubicaltt-exp}
++export PATH="$HOME/.ghcup/bin:$root/tools/usr/bin:$PATH"
++pretty="$root/tools/prettyprinter-1.7.1"
++bnfc --haskell -d Exp.cf
++alex -t "$root/tools/usr/share/alex" -g Exp/Lex.x
++happy -t "$root/tools/usr/share/happy-lib" -gca Exp/Par.y
++mkdir -p "$root/pids"
++echo "$$" >"$root/pids/ghc-$(basename "$PWD")-$$.pid"
++exec "${GHC:-ghc}" --make -j3 -O2 -fno-full-laziness -fno-cse -rtsopts -w -I"$pretty/misc" -i"$pretty/src" Main.hs -o cubical

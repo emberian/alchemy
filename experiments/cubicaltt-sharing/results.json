@@ -1,0 +1,3459 @@
+{
+  "fork_commit": "734fa68e7f7bdf36b7e3cba6aee1efd19f0a9335",
+  "fork_branch": "alchemy-dag",
+  "binaries": {
+    "upstream": "352f539e15c63480fc727395b3350cbbb6a8ff47dc703c6e473801ea8a5866b0",
+    "dag": "c1fa8f45756a62a97ff8278013ac9a22574b429686faa3fbc80d60dc87019fc7"
+  },
+  "input_sha256": {
+    "pinned": "1cfe2f50ae9fe408fb9274fa7e9bde71d8e00935576682549089da240cc6c5e1",
+    "historical": "e3175df546e092d9734a63cc723a635b43c948f5c30dbd22abc2aea5a6f23a89"
+  },
+  "upstream_commit": "6f4b9609f0ed601ccfff39c4f6bf0f75432e9365",
+  "historical_input_commit": "3005ef405f4caaf6bfeda32669132c9ec16520dc",
+  "ghc": "9.6.7",
+  "optimization": "-O2 -fno-full-laziness -fno-cse",
+  "host": "linux-x86_64",
+  "rss_unit": "KiB",
+  "memory_limit_unit": "bytes",
+  "time_unit": "seconds",
+  "counter_order": "hits, misses",
+  "runs": [
+    {
+      "suite": "benchmark",
+      "variant": "upstream",
+      "label": "ijk",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "timeout",
+      "exit_status": 124,
+      "expression": "fibContrHopfThree test0To4_rotijk",
+      "timing_source": "time.log",
+      "wall_s": 180.76,
+      "user_s": 68.27,
+      "system_s": 1.28,
+      "max_rss_kib": 1952084,
+      "memory_peak_bytes": 2001256448,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": null,
+      "heap_vhcomp": null,
+      "alpha_dag_vhcomp": null,
+      "alpha_dag_records": null,
+      "nf_sha256": null,
+      "counters": null,
+      "counters_final": null,
+      "timeout_s": 180,
+      "source_dir": "data/main/upstream-ijk-8G",
+      "alpha_dag_values": null,
+      "raw_dir": "logs/benchmark/upstream-ijk-8G",
+      "scope_pid": 3638241,
+      "evaluator_pid": 3638310
+    },
+    {
+      "suite": "benchmark",
+      "variant": "upstream",
+      "label": "ikj",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "fibContrHopfThree test0To4_rotikj",
+      "timing_source": "time.log",
+      "wall_s": 110.28,
+      "user_s": 85.73,
+      "system_s": 1.2,
+      "max_rss_kib": 1608224,
+      "memory_peak_bytes": 1649881088,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 550308,
+      "heap_vhcomp": 550308,
+      "alpha_dag_vhcomp": 3676,
+      "alpha_dag_records": 12487,
+      "nf_sha256": "58fe652327d58f70f8bd6d4e8f010b8b10c2fb55ff3afad84337e2ce12052770",
+      "counters": null,
+      "counters_final": null,
+      "timeout_s": 180,
+      "source_dir": "data/main/upstream-ikj-8G",
+      "alpha_dag_values": 3786,
+      "raw_dir": "logs/benchmark/upstream-ikj-8G",
+      "scope_pid": 3573601,
+      "evaluator_pid": 3573630
+    },
+    {
+      "suite": "benchmark",
+      "variant": "upstream",
+      "label": "jik",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "timeout",
+      "exit_status": 124,
+      "expression": "fibContrHopfThree test0To4_rotjik",
+      "timing_source": "time.log",
+      "wall_s": 181.43,
+      "user_s": 61.63,
+      "system_s": 1.31,
+      "max_rss_kib": 1953276,
+      "memory_peak_bytes": 2001317888,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": null,
+      "heap_vhcomp": null,
+      "alpha_dag_vhcomp": null,
+      "alpha_dag_records": null,
+      "nf_sha256": null,
+      "counters": null,
+      "counters_final": null,
+      "timeout_s": 180,
+      "source_dir": "data/main/upstream-jik-8G",
+      "alpha_dag_values": null,
+      "raw_dir": "logs/benchmark/upstream-jik-8G",
+      "scope_pid": 3708045,
+      "evaluator_pid": 3708080
+    },
+    {
+      "suite": "benchmark",
+      "variant": "upstream",
+      "label": "jki",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "fibContrHopfThree test0To4_rotjki",
+      "timing_source": "time.log",
+      "wall_s": 140.03,
+      "user_s": 95.13,
+      "system_s": 1.27,
+      "max_rss_kib": 1645796,
+      "memory_peak_bytes": 1688985600,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 443899,
+      "heap_vhcomp": 443899,
+      "alpha_dag_vhcomp": 3570,
+      "alpha_dag_records": 12288,
+      "nf_sha256": "c8a2b3912cda427884bd65a654dff48f0923015719cf1c81b8991b16a495ffa8",
+      "counters": null,
+      "counters_final": null,
+      "timeout_s": 180,
+      "source_dir": "data/main/upstream-jki-8G",
+      "alpha_dag_values": 3684,
+      "raw_dir": "logs/benchmark/upstream-jki-8G",
+      "scope_pid": 3589943,
+      "evaluator_pid": 3589966
+    },
+    {
+      "suite": "benchmark",
+      "variant": "upstream",
+      "label": "kij",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "timeout",
+      "exit_status": 124,
+      "expression": "fibContrHopfThree test0To4_rotkij",
+      "timing_source": "time.log",
+      "wall_s": 180.62,
+      "user_s": 60.53,
+      "system_s": 1.36,
+      "max_rss_kib": 2192836,
+      "memory_peak_bytes": 2248155136,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": null,
+      "heap_vhcomp": null,
+      "alpha_dag_vhcomp": null,
+      "alpha_dag_records": null,
+      "nf_sha256": null,
+      "counters": null,
+      "counters_final": null,
+      "timeout_s": 180,
+      "source_dir": "data/main/upstream-kij-8G",
+      "alpha_dag_values": null,
+      "raw_dir": "logs/benchmark/upstream-kij-8G",
+      "scope_pid": 3770068,
+      "evaluator_pid": 3770130
+    },
+    {
+      "suite": "benchmark",
+      "variant": "upstream",
+      "label": "kji",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "timeout",
+      "exit_status": 124,
+      "expression": "fibContrHopfThree test0To4_rotkji",
+      "timing_source": "time.log",
+      "wall_s": 182.63,
+      "user_s": 46.7,
+      "system_s": 1.51,
+      "max_rss_kib": 2215520,
+      "memory_peak_bytes": 2271768576,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": null,
+      "heap_vhcomp": null,
+      "alpha_dag_vhcomp": null,
+      "alpha_dag_records": null,
+      "nf_sha256": null,
+      "counters": null,
+      "counters_final": null,
+      "timeout_s": 180,
+      "source_dir": "data/main/upstream-kji-8G",
+      "alpha_dag_values": null,
+      "raw_dir": "logs/benchmark/upstream-kji-8G",
+      "scope_pid": 3832235,
+      "evaluator_pid": 3832324
+    },
+    {
+      "suite": "benchmark",
+      "variant": "dag",
+      "label": "ijk",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "timeout",
+      "exit_status": 124,
+      "expression": "fibContrHopfThree test0To4_rotijk",
+      "timing_source": "time.log",
+      "wall_s": 180.45,
+      "user_s": 49.5,
+      "system_s": 1.1,
+      "max_rss_kib": 1063936,
+      "memory_peak_bytes": 1089318912,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": null,
+      "heap_vhcomp": null,
+      "alpha_dag_vhcomp": null,
+      "alpha_dag_records": null,
+      "nf_sha256": null,
+      "counters": {
+        "transGlue": {
+          "hits": 0,
+          "misses": 67
+        },
+        "normal": {
+          "hits": 340740,
+          "misses": 244196
+        },
+        "fill": {
+          "hits": 0,
+          "misses": 5
+        },
+        "comp": {
+          "hits": 0,
+          "misses": 18645
+        },
+        "transp": {
+          "hits": 0,
+          "misses": 21423
+        },
+        "swap": {
+          "hits": 58779,
+          "misses": 590030
+        },
+        "envAct": {
+          "hits": 1011,
+          "misses": 531
+        },
+        "occurs": {
+          "hits": 0,
+          "misses": 0
+        },
+        "freeMask": {
+          "hits": 0,
+          "misses": 0
+        },
+        "constructor": {
+          "hits": 161,
+          "misses": 2
+        },
+        "hcomp": {
+          "hits": 0,
+          "misses": 263257
+        },
+        "hcompLine": {
+          "hits": 0,
+          "misses": 251
+        },
+        "evalSystem": {
+          "hits": 7046,
+          "misses": 6352
+        },
+        "envFace": {
+          "hits": 5,
+          "misses": 886
+        },
+        "act": {
+          "hits": 16524,
+          "misses": 81866
+        },
+        "face": {
+          "hits": 55487,
+          "misses": 299504
+        },
+        "childBounds": {
+          "hits": 0,
+          "misses": 0
+        },
+        "support": {
+          "hits": 1655809,
+          "misses": 146060
+        },
+        "string": {
+          "hits": 0,
+          "misses": 0
+        },
+        "free": {
+          "hits": 121957,
+          "misses": 8793
+        },
+        "environment": {
+          "hits": 21992,
+          "misses": 55871
+        },
+        "intern": {
+          "hits": 0,
+          "misses": 0
+        },
+        "identity": {
+          "hits": 0,
+          "misses": 0
+        },
+        "eval": {
+          "hits": 39131,
+          "misses": 71511
+        },
+        "supportSkip": {
+          "hits": 848293,
+          "misses": 304767
+        }
+      },
+      "counters_final": false,
+      "timeout_s": 180,
+      "source_dir": "data/project180/projected-ijk-8G",
+      "alpha_dag_values": null,
+      "binary_variant": "projected",
+      "raw_dir": "logs/benchmark/projected-ijk-8G",
+      "scope_pid": 183688,
+      "evaluator_pid": 183762,
+      "binary_sha256": "c1fa8f45756a62a97ff8278013ac9a22574b429686faa3fbc80d60dc87019fc7"
+    },
+    {
+      "suite": "benchmark",
+      "variant": "dag",
+      "label": "ikj",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "timeout",
+      "exit_status": 124,
+      "expression": "fibContrHopfThree test0To4_rotikj",
+      "timing_source": "time.log",
+      "wall_s": 180.63,
+      "user_s": 63.41,
+      "system_s": 0.95,
+      "max_rss_kib": 1082136,
+      "memory_peak_bytes": 1107402752,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": null,
+      "heap_vhcomp": null,
+      "alpha_dag_vhcomp": null,
+      "alpha_dag_records": null,
+      "nf_sha256": null,
+      "counters": {
+        "transGlue": {
+          "hits": 0,
+          "misses": 1189
+        },
+        "normal": {
+          "hits": 375736,
+          "misses": 265579
+        },
+        "fill": {
+          "hits": 0,
+          "misses": 17
+        },
+        "comp": {
+          "hits": 0,
+          "misses": 75728
+        },
+        "transp": {
+          "hits": 0,
+          "misses": 99028
+        },
+        "swap": {
+          "hits": 83530,
+          "misses": 642848
+        },
+        "envAct": {
+          "hits": 572,
+          "misses": 1426
+        },
+        "occurs": {
+          "hits": 0,
+          "misses": 0
+        },
+        "freeMask": {
+          "hits": 0,
+          "misses": 0
+        },
+        "constructor": {
+          "hits": 3051,
+          "misses": 3
+        },
+        "hcomp": {
+          "hits": 0,
+          "misses": 370422
+        },
+        "hcompLine": {
+          "hits": 0,
+          "misses": 5918
+        },
+        "evalSystem": {
+          "hits": 22841,
+          "misses": 29548
+        },
+        "envFace": {
+          "hits": 3,
+          "misses": 11236
+        },
+        "act": {
+          "hits": 17484,
+          "misses": 162393
+        },
+        "face": {
+          "hits": 76899,
+          "misses": 354252
+        },
+        "childBounds": {
+          "hits": 0,
+          "misses": 0
+        },
+        "support": {
+          "hits": 2074113,
+          "misses": 251731
+        },
+        "string": {
+          "hits": 0,
+          "misses": 0
+        },
+        "free": {
+          "hits": 405311,
+          "misses": 18351
+        },
+        "environment": {
+          "hits": 57685,
+          "misses": 180612
+        },
+        "intern": {
+          "hits": 0,
+          "misses": 0
+        },
+        "identity": {
+          "hits": 0,
+          "misses": 0
+        },
+        "eval": {
+          "hits": 149952,
+          "misses": 208749
+        },
+        "supportSkip": {
+          "hits": 1133738,
+          "misses": 465728
+        }
+      },
+      "counters_final": false,
+      "timeout_s": 180,
+      "source_dir": "data/project180/projected-ikj-8G",
+      "alpha_dag_values": null,
+      "binary_variant": "projected",
+      "raw_dir": "logs/benchmark/projected-ikj-8G",
+      "scope_pid": 131193,
+      "evaluator_pid": 131262
+    },
+    {
+      "suite": "benchmark",
+      "variant": "dag",
+      "label": "jik",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "timeout",
+      "exit_status": 124,
+      "expression": "fibContrHopfThree test0To4_rotjik",
+      "timing_source": "time.log",
+      "wall_s": 181.23,
+      "user_s": 60.14,
+      "system_s": 1.15,
+      "max_rss_kib": 1074856,
+      "memory_peak_bytes": 1100222464,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": null,
+      "heap_vhcomp": null,
+      "alpha_dag_vhcomp": null,
+      "alpha_dag_records": null,
+      "nf_sha256": null,
+      "counters": {
+        "transGlue": {
+          "hits": 0,
+          "misses": 68
+        },
+        "normal": {
+          "hits": 421191,
+          "misses": 300047
+        },
+        "fill": {
+          "hits": 0,
+          "misses": 5
+        },
+        "comp": {
+          "hits": 0,
+          "misses": 18692
+        },
+        "transp": {
+          "hits": 0,
+          "misses": 21495
+        },
+        "swap": {
+          "hits": 67328,
+          "misses": 701359
+        },
+        "envAct": {
+          "hits": 1030,
+          "misses": 530
+        },
+        "occurs": {
+          "hits": 0,
+          "misses": 0
+        },
+        "freeMask": {
+          "hits": 0,
+          "misses": 0
+        },
+        "constructor": {
+          "hits": 156,
+          "misses": 2
+        },
+        "hcomp": {
+          "hits": 0,
+          "misses": 306680
+        },
+        "hcompLine": {
+          "hits": 0,
+          "misses": 251
+        },
+        "evalSystem": {
+          "hits": 7757,
+          "misses": 7361
+        },
+        "envFace": {
+          "hits": 4,
+          "misses": 892
+        },
+        "act": {
+          "hits": 16804,
+          "misses": 83189
+        },
+        "face": {
+          "hits": 64248,
+          "misses": 354637
+        },
+        "childBounds": {
+          "hits": 0,
+          "misses": 0
+        },
+        "support": {
+          "hits": 1939301,
+          "misses": 159742
+        },
+        "string": {
+          "hits": 0,
+          "misses": 0
+        },
+        "free": {
+          "hits": 126057,
+          "misses": 7668
+        },
+        "environment": {
+          "hits": 21633,
+          "misses": 56696
+        },
+        "intern": {
+          "hits": 0,
+          "misses": 0
+        },
+        "identity": {
+          "hits": 0,
+          "misses": 0
+        },
+        "eval": {
+          "hits": 39481,
+          "misses": 70968
+        },
+        "supportSkip": {
+          "hits": 992372,
+          "misses": 337984
+        }
+      },
+      "counters_final": false,
+      "timeout_s": 180,
+      "source_dir": "data/project180/projected-jik-8G",
+      "alpha_dag_values": null,
+      "binary_variant": "projected",
+      "raw_dir": "logs/benchmark/projected-jik-8G",
+      "scope_pid": 236200,
+      "evaluator_pid": 236212,
+      "binary_sha256": "c1fa8f45756a62a97ff8278013ac9a22574b429686faa3fbc80d60dc87019fc7"
+    },
+    {
+      "suite": "benchmark",
+      "variant": "dag",
+      "label": "jki",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "timeout",
+      "exit_status": 124,
+      "expression": "fibContrHopfThree test0To4_rotjki",
+      "timing_source": "time.log",
+      "wall_s": 180.35,
+      "user_s": 61.63,
+      "system_s": 0.81,
+      "max_rss_kib": 801588,
+      "memory_peak_bytes": 820088832,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": null,
+      "heap_vhcomp": null,
+      "alpha_dag_vhcomp": null,
+      "alpha_dag_records": null,
+      "nf_sha256": null,
+      "counters": {
+        "transGlue": {
+          "hits": 0,
+          "misses": 1111
+        },
+        "normal": {
+          "hits": 352805,
+          "misses": 249266
+        },
+        "fill": {
+          "hits": 0,
+          "misses": 17
+        },
+        "comp": {
+          "hits": 0,
+          "misses": 42262
+        },
+        "transp": {
+          "hits": 0,
+          "misses": 60123
+        },
+        "swap": {
+          "hits": 72813,
+          "misses": 523218
+        },
+        "envAct": {
+          "hits": 419,
+          "misses": 1151
+        },
+        "occurs": {
+          "hits": 0,
+          "misses": 0
+        },
+        "freeMask": {
+          "hits": 0,
+          "misses": 0
+        },
+        "constructor": {
+          "hits": 1979,
+          "misses": 3
+        },
+        "hcomp": {
+          "hits": 0,
+          "misses": 268552
+        },
+        "hcompLine": {
+          "hits": 0,
+          "misses": 3937
+        },
+        "evalSystem": {
+          "hits": 16848,
+          "misses": 26258
+        },
+        "envFace": {
+          "hits": 4,
+          "misses": 9169
+        },
+        "act": {
+          "hits": 14154,
+          "misses": 110495
+        },
+        "face": {
+          "hits": 61486,
+          "misses": 270457
+        },
+        "childBounds": {
+          "hits": 0,
+          "misses": 0
+        },
+        "support": {
+          "hits": 1686407,
+          "misses": 171044
+        },
+        "string": {
+          "hits": 0,
+          "misses": 0
+        },
+        "free": {
+          "hits": 307622,
+          "misses": 12531
+        },
+        "environment": {
+          "hits": 39186,
+          "misses": 142452
+        },
+        "intern": {
+          "hits": 0,
+          "misses": 0
+        },
+        "identity": {
+          "hits": 0,
+          "misses": 0
+        },
+        "eval": {
+          "hits": 99955,
+          "misses": 155380
+        },
+        "supportSkip": {
+          "hits": 922716,
+          "misses": 338704
+        }
+      },
+      "counters_final": false,
+      "timeout_s": 180,
+      "source_dir": "data/project180/projected-jki-8G",
+      "alpha_dag_values": null,
+      "binary_variant": "projected",
+      "raw_dir": "logs/benchmark/projected-jki-8G",
+      "scope_pid": 133042,
+      "evaluator_pid": 133109
+    },
+    {
+      "suite": "benchmark",
+      "variant": "dag",
+      "label": "kij",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "timeout",
+      "exit_status": 124,
+      "expression": "fibContrHopfThree test0To4_rotkij",
+      "timing_source": "time.log",
+      "wall_s": 181.0,
+      "user_s": 60.94,
+      "system_s": 1.17,
+      "max_rss_kib": 1114032,
+      "memory_peak_bytes": 1140514816,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": null,
+      "heap_vhcomp": null,
+      "alpha_dag_vhcomp": null,
+      "alpha_dag_records": null,
+      "nf_sha256": null,
+      "counters": {
+        "transGlue": {
+          "hits": 0,
+          "misses": 20
+        },
+        "normal": {
+          "hits": 481278,
+          "misses": 291282
+        },
+        "fill": {
+          "hits": 0,
+          "misses": 3
+        },
+        "comp": {
+          "hits": 0,
+          "misses": 25290
+        },
+        "transp": {
+          "hits": 0,
+          "misses": 34243
+        },
+        "swap": {
+          "hits": 75167,
+          "misses": 596289
+        },
+        "envAct": {
+          "hits": 458,
+          "misses": 283
+        },
+        "occurs": {
+          "hits": 0,
+          "misses": 0
+        },
+        "freeMask": {
+          "hits": 0,
+          "misses": 0
+        },
+        "constructor": {
+          "hits": 144,
+          "misses": 2
+        },
+        "hcomp": {
+          "hits": 0,
+          "misses": 224263
+        },
+        "hcompLine": {
+          "hits": 0,
+          "misses": 680
+        },
+        "evalSystem": {
+          "hits": 14514,
+          "misses": 10350
+        },
+        "envFace": {
+          "hits": 0,
+          "misses": 2177
+        },
+        "act": {
+          "hits": 14211,
+          "misses": 78362
+        },
+        "face": {
+          "hits": 54697,
+          "misses": 232481
+        },
+        "childBounds": {
+          "hits": 0,
+          "misses": 0
+        },
+        "support": {
+          "hits": 1757132,
+          "misses": 123409
+        },
+        "string": {
+          "hits": 0,
+          "misses": 0
+        },
+        "free": {
+          "hits": 200493,
+          "misses": 5263
+        },
+        "environment": {
+          "hits": 26724,
+          "misses": 89312
+        },
+        "intern": {
+          "hits": 0,
+          "misses": 0
+        },
+        "identity": {
+          "hits": 0,
+          "misses": 0
+        },
+        "eval": {
+          "hits": 64370,
+          "misses": 105686
+        },
+        "supportSkip": {
+          "hits": 940719,
+          "misses": 268366
+        }
+      },
+      "counters_final": false,
+      "timeout_s": 180,
+      "source_dir": "data/project180/projected-kij-8G",
+      "alpha_dag_values": null,
+      "binary_variant": "projected",
+      "raw_dir": "logs/benchmark/projected-kij-8G",
+      "scope_pid": 185872,
+      "evaluator_pid": 185911,
+      "binary_sha256": "c1fa8f45756a62a97ff8278013ac9a22574b429686faa3fbc80d60dc87019fc7"
+    },
+    {
+      "suite": "benchmark",
+      "variant": "dag",
+      "label": "kji",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "timeout",
+      "exit_status": 124,
+      "expression": "fibContrHopfThree test0To4_rotkji",
+      "timing_source": "time.log",
+      "wall_s": 180.95,
+      "user_s": 60.49,
+      "system_s": 1.06,
+      "max_rss_kib": 850056,
+      "memory_peak_bytes": 869900288,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": null,
+      "heap_vhcomp": null,
+      "alpha_dag_vhcomp": null,
+      "alpha_dag_records": null,
+      "nf_sha256": null,
+      "counters": {
+        "transGlue": {
+          "hits": 0,
+          "misses": 8
+        },
+        "normal": {
+          "hits": 414175,
+          "misses": 249993
+        },
+        "fill": {
+          "hits": 0,
+          "misses": 3
+        },
+        "comp": {
+          "hits": 0,
+          "misses": 24939
+        },
+        "transp": {
+          "hits": 0,
+          "misses": 33220
+        },
+        "swap": {
+          "hits": 67980,
+          "misses": 539669
+        },
+        "envAct": {
+          "hits": 432,
+          "misses": 206
+        },
+        "occurs": {
+          "hits": 0,
+          "misses": 0
+        },
+        "freeMask": {
+          "hits": 0,
+          "misses": 0
+        },
+        "constructor": {
+          "hits": 55,
+          "misses": 2
+        },
+        "hcomp": {
+          "hits": 0,
+          "misses": 210271
+        },
+        "hcompLine": {
+          "hits": 0,
+          "misses": 605
+        },
+        "evalSystem": {
+          "hits": 12987,
+          "misses": 9559
+        },
+        "envFace": {
+          "hits": 0,
+          "misses": 1804
+        },
+        "act": {
+          "hits": 13239,
+          "misses": 73975
+        },
+        "face": {
+          "hits": 50614,
+          "misses": 215249
+        },
+        "childBounds": {
+          "hits": 0,
+          "misses": 0
+        },
+        "support": {
+          "hits": 1589702,
+          "misses": 113615
+        },
+        "string": {
+          "hits": 0,
+          "misses": 0
+        },
+        "free": {
+          "hits": 190126,
+          "misses": 3086
+        },
+        "environment": {
+          "hits": 24755,
+          "misses": 84304
+        },
+        "intern": {
+          "hits": 0,
+          "misses": 0
+        },
+        "identity": {
+          "hits": 0,
+          "misses": 0
+        },
+        "eval": {
+          "hits": 63456,
+          "misses": 99500
+        },
+        "supportSkip": {
+          "hits": 846649,
+          "misses": 249019
+        }
+      },
+      "counters_final": false,
+      "timeout_s": 180,
+      "source_dir": "data/project180/projected-kji-8G",
+      "alpha_dag_values": null,
+      "binary_variant": "projected",
+      "raw_dir": "logs/benchmark/projected-kji-8G",
+      "scope_pid": 238146,
+      "evaluator_pid": 238345,
+      "binary_sha256": "c1fa8f45756a62a97ff8278013ac9a22574b429686faa3fbc80d60dc87019fc7"
+    },
+    {
+      "suite": "pinned-verification",
+      "variant": "dag",
+      "label": "ikj",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "fibContrHopfThree test0To4_rotikj",
+      "timing_source": "time.log",
+      "wall_s": 678.67,
+      "user_s": 212.2,
+      "system_s": 2.65,
+      "max_rss_kib": 1800160,
+      "memory_peak_bytes": 1845014528,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 550308,
+      "heap_vhcomp": 347337,
+      "alpha_dag_vhcomp": 3676,
+      "alpha_dag_records": 12487,
+      "nf_sha256": "58fe652327d58f70f8bd6d4e8f010b8b10c2fb55ff3afad84337e2ce12052770",
+      "counters": {
+        "transGlue": {
+          "hits": 0,
+          "misses": 2618
+        },
+        "normal": {
+          "hits": 636787,
+          "misses": 436408
+        },
+        "fill": {
+          "hits": 0,
+          "misses": 23
+        },
+        "comp": {
+          "hits": 0,
+          "misses": 147531
+        },
+        "transp": {
+          "hits": 0,
+          "misses": 192854
+        },
+        "swap": {
+          "hits": 142431,
+          "misses": 1115182
+        },
+        "envAct": {
+          "hits": 955,
+          "misses": 2961
+        },
+        "occurs": {
+          "hits": 0,
+          "misses": 0
+        },
+        "freeMask": {
+          "hits": 0,
+          "misses": 0
+        },
+        "constructor": {
+          "hits": 7924,
+          "misses": 3
+        },
+        "hcomp": {
+          "hits": 0,
+          "misses": 641569
+        },
+        "hcompLine": {
+          "hits": 0,
+          "misses": 11824
+        },
+        "evalSystem": {
+          "hits": 39620,
+          "misses": 55853
+        },
+        "envFace": {
+          "hits": 24,
+          "misses": 22006
+        },
+        "act": {
+          "hits": 28407,
+          "misses": 298892
+        },
+        "face": {
+          "hits": 131187,
+          "misses": 604811
+        },
+        "childBounds": {
+          "hits": 0,
+          "misses": 0
+        },
+        "support": {
+          "hits": 3603550,
+          "misses": 465723
+        },
+        "string": {
+          "hits": 0,
+          "misses": 0
+        },
+        "free": {
+          "hits": 759671,
+          "misses": 40070
+        },
+        "environment": {
+          "hits": 119333,
+          "misses": 344474
+        },
+        "intern": {
+          "hits": 0,
+          "misses": 0
+        },
+        "identity": {
+          "hits": 0,
+          "misses": 0
+        },
+        "eval": {
+          "hits": 286152,
+          "misses": 407954
+        },
+        "supportSkip": {
+          "hits": 1983382,
+          "misses": 828278
+        }
+      },
+      "counters_final": true,
+      "timeout_s": 3600,
+      "source_dir": "data/project-verify/projected-ikj-8G",
+      "alpha_dag_values": 3786,
+      "binary_variant": "projected",
+      "raw_dir": "logs/pinned-verification/projected-ikj-8G",
+      "scope_pid": 183952,
+      "evaluator_pid": 183983,
+      "binary_sha256": "c1fa8f45756a62a97ff8278013ac9a22574b429686faa3fbc80d60dc87019fc7",
+      "equals_upstream_bytes": true
+    },
+    {
+      "suite": "pinned-verification",
+      "variant": "dag",
+      "label": "jki",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "fibContrHopfThree test0To4_rotjki",
+      "timing_source": "time.log",
+      "wall_s": 533.33,
+      "user_s": 191.69,
+      "system_s": 2.07,
+      "max_rss_kib": 1371892,
+      "memory_peak_bytes": 1405243392,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 443899,
+      "heap_vhcomp": 306898,
+      "alpha_dag_vhcomp": 3570,
+      "alpha_dag_records": 12288,
+      "nf_sha256": "c8a2b3912cda427884bd65a654dff48f0923015719cf1c81b8991b16a495ffa8",
+      "counters": {
+        "transGlue": {
+          "hits": 0,
+          "misses": 2737
+        },
+        "normal": {
+          "hits": 562130,
+          "misses": 393462
+        },
+        "fill": {
+          "hits": 0,
+          "misses": 24
+        },
+        "comp": {
+          "hits": 0,
+          "misses": 138497
+        },
+        "transp": {
+          "hits": 0,
+          "misses": 176541
+        },
+        "swap": {
+          "hits": 131722,
+          "misses": 1007631
+        },
+        "envAct": {
+          "hits": 718,
+          "misses": 3161
+        },
+        "occurs": {
+          "hits": 0,
+          "misses": 0
+        },
+        "freeMask": {
+          "hits": 0,
+          "misses": 0
+        },
+        "constructor": {
+          "hits": 7679,
+          "misses": 3
+        },
+        "hcomp": {
+          "hits": 0,
+          "misses": 590022
+        },
+        "hcompLine": {
+          "hits": 0,
+          "misses": 10335
+        },
+        "evalSystem": {
+          "hits": 28807,
+          "misses": 52428
+        },
+        "envFace": {
+          "hits": 13,
+          "misses": 24000
+        },
+        "act": {
+          "hits": 24057,
+          "misses": 280696
+        },
+        "face": {
+          "hits": 119491,
+          "misses": 556659
+        },
+        "childBounds": {
+          "hits": 0,
+          "misses": 0
+        },
+        "support": {
+          "hits": 3243697,
+          "misses": 437696
+        },
+        "string": {
+          "hits": 0,
+          "misses": 0
+        },
+        "free": {
+          "hits": 664160,
+          "misses": 44892
+        },
+        "environment": {
+          "hits": 121400,
+          "misses": 317714
+        },
+        "intern": {
+          "hits": 0,
+          "misses": 0
+        },
+        "identity": {
+          "hits": 0,
+          "misses": 0
+        },
+        "eval": {
+          "hits": 236412,
+          "misses": 386686
+        },
+        "supportSkip": {
+          "hits": 1779279,
+          "misses": 762761
+        }
+      },
+      "counters_final": true,
+      "timeout_s": 3600,
+      "source_dir": "data/project-verify/projected-jki-8G",
+      "alpha_dag_values": 3684,
+      "binary_variant": "projected",
+      "raw_dir": "logs/pinned-verification/projected-jki-8G",
+      "scope_pid": 186272,
+      "evaluator_pid": 186422,
+      "binary_sha256": "c1fa8f45756a62a97ff8278013ac9a22574b429686faa3fbc80d60dc87019fc7",
+      "equals_upstream_bytes": true
+    },
+    {
+      "suite": "historical",
+      "variant": "upstream",
+      "label": "historical-ikj",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "fibContrHopfThree test0To4_rotikj",
+      "timing_source": "time.log",
+      "wall_s": 302.24,
+      "user_s": 94.03,
+      "system_s": 1.3,
+      "max_rss_kib": 1481140,
+      "memory_peak_bytes": 1517768704,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 545101,
+      "heap_vhcomp": 545101,
+      "alpha_dag_vhcomp": 3672,
+      "alpha_dag_records": 12476,
+      "nf_sha256": "2d0558e1eae3c020cbeaacab13382444d084fb1648707b7991e1b893862235e7",
+      "counters": null,
+      "counters_final": null,
+      "timeout_s": 900,
+      "source_dir": "data/history-check/upstream-historical-ikj-8G",
+      "alpha_dag_values": 3782,
+      "raw_dir": "logs/historical/upstream-historical-ikj-8G",
+      "scope_pid": 3765554,
+      "evaluator_pid": 3765569
+    },
+    {
+      "suite": "historical",
+      "variant": "upstream",
+      "label": "historical-jki",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "fibContrHopfThree test0To4_rotjki",
+      "timing_source": "time.log",
+      "wall_s": 365.9,
+      "user_s": 95.03,
+      "system_s": 1.57,
+      "max_rss_kib": 1760952,
+      "memory_peak_bytes": 1806462976,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 438692,
+      "heap_vhcomp": 438692,
+      "alpha_dag_vhcomp": 3566,
+      "alpha_dag_records": 12279,
+      "nf_sha256": "c78687e2d61c7f3517789317e70af950abee6488201303d9383fe2801dddc4b7",
+      "counters": null,
+      "counters_final": null,
+      "timeout_s": 900,
+      "source_dir": "data/history-check/upstream-historical-jki-8G",
+      "alpha_dag_values": 3680,
+      "raw_dir": "logs/historical/upstream-historical-jki-8G",
+      "scope_pid": 3876026,
+      "evaluator_pid": 3876045
+    },
+    {
+      "suite": "historical",
+      "variant": "dag",
+      "label": "historical-ikj",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "fibContrHopfThree test0To4_rotikj",
+      "timing_source": "time.log",
+      "wall_s": 523.79,
+      "user_s": 221.58,
+      "system_s": 2.48,
+      "max_rss_kib": 1470896,
+      "memory_peak_bytes": 1507663872,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 545101,
+      "heap_vhcomp": 343762,
+      "alpha_dag_vhcomp": 3672,
+      "alpha_dag_records": 12476,
+      "nf_sha256": "2d0558e1eae3c020cbeaacab13382444d084fb1648707b7991e1b893862235e7",
+      "counters": {
+        "transGlue": {
+          "hits": 0,
+          "misses": 2600
+        },
+        "normal": {
+          "hits": 630143,
+          "misses": 432106
+        },
+        "fill": {
+          "hits": 0,
+          "misses": 21
+        },
+        "comp": {
+          "hits": 0,
+          "misses": 146177
+        },
+        "transp": {
+          "hits": 0,
+          "misses": 190174
+        },
+        "envAct": {
+          "hits": 1010,
+          "misses": 2741
+        },
+        "occurs": {
+          "hits": 0,
+          "misses": 0
+        },
+        "freeMask": {
+          "hits": 0,
+          "misses": 0
+        },
+        "constructor": {
+          "hits": 8778,
+          "misses": 3
+        },
+        "swap": {
+          "hits": 139639,
+          "misses": 1081200
+        },
+        "hcomp": {
+          "hits": 0,
+          "misses": 612137
+        },
+        "hcompLine": {
+          "hits": 0,
+          "misses": 11661
+        },
+        "evalSystem": {
+          "hits": 37305,
+          "misses": 55714
+        },
+        "envFace": {
+          "hits": 18,
+          "misses": 21578
+        },
+        "act": {
+          "hits": 26362,
+          "misses": 288547
+        },
+        "face": {
+          "hits": 126933,
+          "misses": 567850
+        },
+        "childBounds": {
+          "hits": 0,
+          "misses": 0
+        },
+        "support": {
+          "hits": 3468422,
+          "misses": 453403
+        },
+        "string": {
+          "hits": 0,
+          "misses": 0
+        },
+        "free": {
+          "hits": 748637,
+          "misses": 44787
+        },
+        "environment": {
+          "hits": 125241,
+          "misses": 341510
+        },
+        "intern": {
+          "hits": 0,
+          "misses": 0
+        },
+        "identity": {
+          "hits": 0,
+          "misses": 0
+        },
+        "eval": {
+          "hits": 279053,
+          "misses": 411037
+        },
+        "supportSkip": {
+          "hits": 1908752,
+          "misses": 792234
+        }
+      },
+      "counters_final": true,
+      "timeout_s": 3600,
+      "source_dir": "data/project-history/projected-historical-ikj-8G",
+      "alpha_dag_values": 3782,
+      "binary_variant": "projected",
+      "raw_dir": "logs/historical/projected-historical-ikj-8G",
+      "scope_pid": 289229,
+      "evaluator_pid": 289347,
+      "binary_sha256": "c1fa8f45756a62a97ff8278013ac9a22574b429686faa3fbc80d60dc87019fc7",
+      "equals_upstream_bytes": true
+    },
+    {
+      "suite": "historical",
+      "variant": "dag",
+      "label": "historical-jki",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "fibContrHopfThree test0To4_rotjki",
+      "timing_source": "time.log",
+      "wall_s": 550.33,
+      "user_s": 174.58,
+      "system_s": 1.96,
+      "max_rss_kib": 1443668,
+      "memory_peak_bytes": 1479131136,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 438692,
+      "heap_vhcomp": 302858,
+      "alpha_dag_vhcomp": 3566,
+      "alpha_dag_records": 12279,
+      "nf_sha256": "c78687e2d61c7f3517789317e70af950abee6488201303d9383fe2801dddc4b7",
+      "counters": {
+        "transGlue": {
+          "hits": 0,
+          "misses": 2719
+        },
+        "normal": {
+          "hits": 554818,
+          "misses": 388410
+        },
+        "fill": {
+          "hits": 0,
+          "misses": 22
+        },
+        "comp": {
+          "hits": 0,
+          "misses": 137143
+        },
+        "transp": {
+          "hits": 0,
+          "misses": 173882
+        },
+        "envAct": {
+          "hits": 923,
+          "misses": 2790
+        },
+        "occurs": {
+          "hits": 0,
+          "misses": 0
+        },
+        "freeMask": {
+          "hits": 0,
+          "misses": 0
+        },
+        "constructor": {
+          "hits": 6299,
+          "misses": 3
+        },
+        "swap": {
+          "hits": 129362,
+          "misses": 975608
+        },
+        "hcomp": {
+          "hits": 0,
+          "misses": 566511
+        },
+        "hcompLine": {
+          "hits": 0,
+          "misses": 10162
+        },
+        "evalSystem": {
+          "hits": 27018,
+          "misses": 50216
+        },
+        "envFace": {
+          "hits": 11,
+          "misses": 23380
+        },
+        "act": {
+          "hits": 22271,
+          "misses": 271069
+        },
+        "face": {
+          "hits": 117941,
+          "misses": 525182
+        },
+        "childBounds": {
+          "hits": 0,
+          "misses": 0
+        },
+        "support": {
+          "hits": 3126253,
+          "misses": 422827
+        },
+        "string": {
+          "hits": 0,
+          "misses": 0
+        },
+        "free": {
+          "hits": 640806,
+          "misses": 30861
+        },
+        "environment": {
+          "hits": 104886,
+          "misses": 297339
+        },
+        "intern": {
+          "hits": 0,
+          "misses": 0
+        },
+        "identity": {
+          "hits": 0,
+          "misses": 0
+        },
+        "eval": {
+          "hits": 239899,
+          "misses": 352009
+        },
+        "supportSkip": {
+          "hits": 1714107,
+          "misses": 730003
+        }
+      },
+      "counters_final": true,
+      "timeout_s": 3600,
+      "source_dir": "data/project-history/projected-historical-jki-8G",
+      "alpha_dag_values": 3680,
+      "binary_variant": "projected",
+      "raw_dir": "logs/historical/projected-historical-jki-8G",
+      "scope_pid": 131233,
+      "evaluator_pid": 131268,
+      "equals_upstream_bytes": true
+    },
+    {
+      "suite": "regression",
+      "variant": "upstream",
+      "label": "circle-winding",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "nloopright10",
+      "timing_source": "time.log",
+      "wall_s": 1.83,
+      "user_s": 0.47,
+      "system_s": 0.02,
+      "max_rss_kib": 24292,
+      "memory_peak_bytes": 20344832,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 0,
+      "heap_vhcomp": 0,
+      "alpha_dag_vhcomp": 0,
+      "alpha_dag_records": 12,
+      "nf_sha256": "e0a25fefb169084344b4a31b95aa777776deec81e0fbce57b5ab26388055ca7a",
+      "counters": null,
+      "counters_final": null,
+      "timeout_s": 180,
+      "source_dir": "data/checks/upstream-circle-winding-8G",
+      "alpha_dag_values": 12,
+      "raw_dir": "logs/regression/upstream-circle-winding-8G",
+      "scope_pid": 3643245,
+      "evaluator_pid": 3643321
+    },
+    {
+      "suite": "regression",
+      "variant": "upstream",
+      "label": "gum",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "gum",
+      "timing_source": "time.log",
+      "wall_s": 0.28,
+      "user_s": 0.15,
+      "system_s": 0.01,
+      "max_rss_kib": 18412,
+      "memory_peak_bytes": 15773696,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 22,
+      "heap_vhcomp": 22,
+      "alpha_dag_vhcomp": 12,
+      "alpha_dag_records": 89,
+      "nf_sha256": "6b8e72f028b38a99c7140a0c6741e5b5e4b97d7ca30d84b78e759e856ae53738",
+      "counters": null,
+      "counters_final": null,
+      "timeout_s": 180,
+      "source_dir": "data/checks/upstream-gum-8G",
+      "alpha_dag_values": 22,
+      "raw_dir": "logs/regression/upstream-gum-8G",
+      "scope_pid": 3642230,
+      "evaluator_pid": 3642245
+    },
+    {
+      "suite": "regression",
+      "variant": "upstream",
+      "label": "hopf-base",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "Hopf base2",
+      "timing_source": "time.log",
+      "wall_s": 0.45,
+      "user_s": 0.15,
+      "system_s": 0.01,
+      "max_rss_kib": 19148,
+      "memory_peak_bytes": 15540224,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 0,
+      "heap_vhcomp": 0,
+      "alpha_dag_vhcomp": 0,
+      "alpha_dag_records": 29,
+      "nf_sha256": "4f7836ad9df56726be248c75e93ff8ff0476451db6468e45fba61f1f58094ee2",
+      "counters": null,
+      "counters_final": null,
+      "timeout_s": 180,
+      "source_dir": "data/checks/upstream-hopf-base-8G",
+      "alpha_dag_values": 1,
+      "raw_dir": "logs/regression/upstream-hopf-base-8G",
+      "scope_pid": 3642378,
+      "evaluator_pid": 3642398
+    },
+    {
+      "suite": "regression",
+      "variant": "upstream",
+      "label": "hopf-square",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "square",
+      "timing_source": "time.log",
+      "wall_s": 0.49,
+      "user_s": 0.23,
+      "system_s": 0.02,
+      "max_rss_kib": 19280,
+      "memory_peak_bytes": 16080896,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 73,
+      "heap_vhcomp": 73,
+      "alpha_dag_vhcomp": 57,
+      "alpha_dag_records": 536,
+      "nf_sha256": "ab2fcd9e876544c699943fa51f26237735970dff9231db974ff620e047ef8ff7",
+      "counters": null,
+      "counters_final": null,
+      "timeout_s": 180,
+      "source_dir": "data/checks/upstream-hopf-square-8G",
+      "alpha_dag_values": 193,
+      "raw_dir": "logs/regression/upstream-hopf-square-8G",
+      "scope_pid": 3652463,
+      "evaluator_pid": 3652532
+    },
+    {
+      "suite": "regression",
+      "variant": "upstream",
+      "label": "prefix2",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "test0To2",
+      "timing_source": "time.log",
+      "wall_s": 0.25,
+      "user_s": 0.15,
+      "system_s": 0.01,
+      "max_rss_kib": 18900,
+      "memory_peak_bytes": 16211968,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 0,
+      "heap_vhcomp": 0,
+      "alpha_dag_vhcomp": 0,
+      "alpha_dag_records": 37,
+      "nf_sha256": "5735c751fe19a9ab6382e418f6540717c09645ecb8ca77927b8649ad2abea5f2",
+      "counters": null,
+      "counters_final": null,
+      "timeout_s": 180,
+      "source_dir": "data/checks/upstream-prefix2-8G",
+      "alpha_dag_values": 5,
+      "raw_dir": "logs/regression/upstream-prefix2-8G",
+      "scope_pid": 3641779,
+      "evaluator_pid": 3641824
+    },
+    {
+      "suite": "regression",
+      "variant": "upstream",
+      "label": "prefix3",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "test0To3",
+      "timing_source": "time.log",
+      "wall_s": 0.39,
+      "user_s": 0.23,
+      "system_s": 0.01,
+      "max_rss_kib": 19012,
+      "memory_peak_bytes": 15396864,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 4,
+      "heap_vhcomp": 4,
+      "alpha_dag_vhcomp": 3,
+      "alpha_dag_records": 106,
+      "nf_sha256": "bcef9f177958b14a3b57e3e662e6da6fcc768f18e1724646f55e317be46d1602",
+      "counters": null,
+      "counters_final": null,
+      "timeout_s": 180,
+      "source_dir": "data/checks/upstream-prefix3-8G",
+      "alpha_dag_values": 22,
+      "raw_dir": "logs/regression/upstream-prefix3-8G",
+      "scope_pid": 3641937,
+      "evaluator_pid": 3641975
+    },
+    {
+      "suite": "regression",
+      "variant": "upstream",
+      "label": "prefix4",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "test0To4",
+      "timing_source": "time.log",
+      "wall_s": 0.56,
+      "user_s": 0.23,
+      "system_s": 0.01,
+      "max_rss_kib": 19112,
+      "memory_peak_bytes": 15626240,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 22,
+      "heap_vhcomp": 22,
+      "alpha_dag_vhcomp": 12,
+      "alpha_dag_records": 89,
+      "nf_sha256": "6b8e72f028b38a99c7140a0c6741e5b5e4b97d7ca30d84b78e759e856ae53738",
+      "counters": null,
+      "counters_final": null,
+      "timeout_s": 180,
+      "source_dir": "data/checks/upstream-prefix4-8G",
+      "alpha_dag_values": 22,
+      "raw_dir": "logs/regression/upstream-prefix4-8G",
+      "scope_pid": 3642113,
+      "evaluator_pid": 3642121
+    },
+    {
+      "suite": "regression",
+      "variant": "dag",
+      "label": "circle-winding",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "nloopright10",
+      "timing_source": "time.log",
+      "wall_s": 20.16,
+      "user_s": 6.82,
+      "system_s": 0.18,
+      "max_rss_kib": 174476,
+      "memory_peak_bytes": 174800896,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 0,
+      "heap_vhcomp": 0,
+      "alpha_dag_vhcomp": 0,
+      "alpha_dag_records": 12,
+      "nf_sha256": "e0a25fefb169084344b4a31b95aa777776deec81e0fbce57b5ab26388055ca7a",
+      "counters": {
+        "normal": {
+          "hits": 0,
+          "misses": 12
+        },
+        "transGlue": {
+          "hits": 0,
+          "misses": 10
+        },
+        "fill": {
+          "hits": 0,
+          "misses": 0
+        },
+        "envAct": {
+          "hits": 0,
+          "misses": 10
+        },
+        "constructor": {
+          "hits": 11,
+          "misses": 2
+        },
+        "hcompLine": {
+          "hits": 0,
+          "misses": 10
+        },
+        "act": {
+          "hits": 0,
+          "misses": 10
+        },
+        "swap": {
+          "hits": 2,
+          "misses": 183
+        },
+        "transp": {
+          "hits": 0,
+          "misses": 70
+        },
+        "hcomp": {
+          "hits": 0,
+          "misses": 99
+        },
+        "comp": {
+          "hits": 0,
+          "misses": 51
+        },
+        "envFace": {
+          "hits": 0,
+          "misses": 51
+        },
+        "face": {
+          "hits": 8,
+          "misses": 57
+        },
+        "childBounds": {
+          "hits": 0,
+          "misses": 0
+        },
+        "evalSystem": {
+          "hits": 0,
+          "misses": 30
+        },
+        "support": {
+          "hits": 321,
+          "misses": 99
+        },
+        "string": {
+          "hits": 0,
+          "misses": 0
+        },
+        "free": {
+          "hits": 424,
+          "misses": 196
+        },
+        "environment": {
+          "hits": 124,
+          "misses": 275
+        },
+        "intern": {
+          "hits": 0,
+          "misses": 0
+        },
+        "identity": {
+          "hits": 0,
+          "misses": 0
+        },
+        "eval": {
+          "hits": 100,
+          "misses": 369
+        },
+        "supportSkip": {
+          "hits": 168,
+          "misses": 67
+        }
+      },
+      "counters_final": true,
+      "timeout_s": 180,
+      "source_dir": "data/project-checks/projected-circle-winding-8G",
+      "alpha_dag_values": 12,
+      "binary_variant": "projected",
+      "raw_dir": "logs/regression/projected-circle-winding-8G",
+      "scope_pid": 137251,
+      "evaluator_pid": 137316,
+      "equals_upstream_bytes": true
+    },
+    {
+      "suite": "regression",
+      "variant": "dag",
+      "label": "gum",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "gum",
+      "timing_source": "time.log",
+      "wall_s": 7.34,
+      "user_s": 2.0,
+      "system_s": 0.09,
+      "max_rss_kib": 86916,
+      "memory_peak_bytes": 84934656,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 22,
+      "heap_vhcomp": 22,
+      "alpha_dag_vhcomp": 12,
+      "alpha_dag_records": 89,
+      "nf_sha256": "6b8e72f028b38a99c7140a0c6741e5b5e4b97d7ca30d84b78e759e856ae53738",
+      "counters": {
+        "normal": {
+          "hits": 91,
+          "misses": 37
+        },
+        "fill": {
+          "hits": 0,
+          "misses": 0
+        },
+        "comp": {
+          "hits": 0,
+          "misses": 0
+        },
+        "transp": {
+          "hits": 0,
+          "misses": 0
+        },
+        "swap": {
+          "hits": 0,
+          "misses": 0
+        },
+        "envAct": {
+          "hits": 0,
+          "misses": 0
+        },
+        "occurs": {
+          "hits": 0,
+          "misses": 0
+        },
+        "freeMask": {
+          "hits": 0,
+          "misses": 0
+        },
+        "constructor": {
+          "hits": 60,
+          "misses": 1
+        },
+        "hcomp": {
+          "hits": 0,
+          "misses": 22
+        },
+        "hcompLine": {
+          "hits": 0,
+          "misses": 22
+        },
+        "evalSystem": {
+          "hits": 3,
+          "misses": 29
+        },
+        "envFace": {
+          "hits": 29,
+          "misses": 41
+        },
+        "act": {
+          "hits": 0,
+          "misses": 0
+        },
+        "face": {
+          "hits": 0,
+          "misses": 0
+        },
+        "childBounds": {
+          "hits": 0,
+          "misses": 0
+        },
+        "support": {
+          "hits": 0,
+          "misses": 0
+        },
+        "string": {
+          "hits": 0,
+          "misses": 0
+        },
+        "free": {
+          "hits": 241,
+          "misses": 201
+        },
+        "environment": {
+          "hits": 136,
+          "misses": 32
+        },
+        "intern": {
+          "hits": 0,
+          "misses": 0
+        },
+        "identity": {
+          "hits": 0,
+          "misses": 0
+        },
+        "eval": {
+          "hits": 31,
+          "misses": 139
+        },
+        "supportSkip": {
+          "hits": 0,
+          "misses": 0
+        }
+      },
+      "counters_final": true,
+      "timeout_s": 180,
+      "source_dir": "data/project-checks/projected-gum-8G",
+      "alpha_dag_values": 22,
+      "binary_variant": "projected",
+      "raw_dir": "logs/regression/projected-gum-8G",
+      "scope_pid": 128948,
+      "evaluator_pid": 129015,
+      "equals_upstream_bytes": true
+    },
+    {
+      "suite": "regression",
+      "variant": "dag",
+      "label": "hopf-base",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "Hopf base2",
+      "timing_source": "time.log",
+      "wall_s": 6.75,
+      "user_s": 1.85,
+      "system_s": 0.07,
+      "max_rss_kib": 87364,
+      "memory_peak_bytes": 85192704,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 0,
+      "heap_vhcomp": 0,
+      "alpha_dag_vhcomp": 0,
+      "alpha_dag_records": 29,
+      "nf_sha256": "4f7836ad9df56726be248c75e93ff8ff0476451db6468e45fba61f1f58094ee2",
+      "counters": {
+        "normal": {
+          "hits": 0,
+          "misses": 1
+        },
+        "fill": {
+          "hits": 0,
+          "misses": 0
+        },
+        "comp": {
+          "hits": 0,
+          "misses": 0
+        },
+        "transp": {
+          "hits": 0,
+          "misses": 0
+        },
+        "swap": {
+          "hits": 0,
+          "misses": 0
+        },
+        "envAct": {
+          "hits": 0,
+          "misses": 0
+        },
+        "occurs": {
+          "hits": 0,
+          "misses": 0
+        },
+        "freeMask": {
+          "hits": 0,
+          "misses": 0
+        },
+        "constructor": {
+          "hits": 0,
+          "misses": 1
+        },
+        "hcomp": {
+          "hits": 0,
+          "misses": 0
+        },
+        "hcompLine": {
+          "hits": 0,
+          "misses": 0
+        },
+        "evalSystem": {
+          "hits": 0,
+          "misses": 0
+        },
+        "envFace": {
+          "hits": 0,
+          "misses": 0
+        },
+        "act": {
+          "hits": 0,
+          "misses": 0
+        },
+        "face": {
+          "hits": 0,
+          "misses": 0
+        },
+        "childBounds": {
+          "hits": 0,
+          "misses": 0
+        },
+        "support": {
+          "hits": 0,
+          "misses": 0
+        },
+        "string": {
+          "hits": 0,
+          "misses": 0
+        },
+        "free": {
+          "hits": 0,
+          "misses": 0
+        },
+        "environment": {
+          "hits": 2,
+          "misses": 3
+        },
+        "intern": {
+          "hits": 0,
+          "misses": 0
+        },
+        "identity": {
+          "hits": 0,
+          "misses": 0
+        },
+        "eval": {
+          "hits": 0,
+          "misses": 5
+        },
+        "supportSkip": {
+          "hits": 0,
+          "misses": 0
+        }
+      },
+      "counters_final": true,
+      "timeout_s": 180,
+      "source_dir": "data/project-checks/projected-hopf-base-8G",
+      "alpha_dag_values": 1,
+      "binary_variant": "projected",
+      "raw_dir": "logs/regression/projected-hopf-base-8G",
+      "scope_pid": 131286,
+      "evaluator_pid": 131317,
+      "equals_upstream_bytes": true
+    },
+    {
+      "suite": "regression",
+      "variant": "dag",
+      "label": "hopf-square",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "square",
+      "timing_source": "time.log",
+      "wall_s": 8.43,
+      "user_s": 2.3,
+      "system_s": 0.09,
+      "max_rss_kib": 89140,
+      "memory_peak_bytes": 87318528,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 73,
+      "heap_vhcomp": 69,
+      "alpha_dag_vhcomp": 57,
+      "alpha_dag_records": 536,
+      "nf_sha256": "ab2fcd9e876544c699943fa51f26237735970dff9231db974ff620e047ef8ff7",
+      "counters": {
+        "normal": {
+          "hits": 920,
+          "misses": 1366
+        },
+        "fill": {
+          "hits": 0,
+          "misses": 4
+        },
+        "comp": {
+          "hits": 0,
+          "misses": 76
+        },
+        "transp": {
+          "hits": 0,
+          "misses": 300
+        },
+        "swap": {
+          "hits": 21,
+          "misses": 1589
+        },
+        "envAct": {
+          "hits": 0,
+          "misses": 141
+        },
+        "occurs": {
+          "hits": 0,
+          "misses": 0
+        },
+        "freeMask": {
+          "hits": 0,
+          "misses": 0
+        },
+        "constructor": {
+          "hits": 0,
+          "misses": 0
+        },
+        "hcomp": {
+          "hits": 0,
+          "misses": 233
+        },
+        "hcompLine": {
+          "hits": 0,
+          "misses": 3
+        },
+        "evalSystem": {
+          "hits": 0,
+          "misses": 8
+        },
+        "envFace": {
+          "hits": 0,
+          "misses": 147
+        },
+        "act": {
+          "hits": 56,
+          "misses": 1043
+        },
+        "face": {
+          "hits": 58,
+          "misses": 1186
+        },
+        "childBounds": {
+          "hits": 0,
+          "misses": 0
+        },
+        "support": {
+          "hits": 4724,
+          "misses": 1148
+        },
+        "string": {
+          "hits": 0,
+          "misses": 0
+        },
+        "free": {
+          "hits": 4252,
+          "misses": 357
+        },
+        "environment": {
+          "hits": 896,
+          "misses": 2950
+        },
+        "intern": {
+          "hits": 0,
+          "misses": 0
+        },
+        "identity": {
+          "hits": 0,
+          "misses": 0
+        },
+        "eval": {
+          "hits": 903,
+          "misses": 3838
+        },
+        "supportSkip": {
+          "hits": 2232,
+          "misses": 2030
+        }
+      },
+      "counters_final": true,
+      "timeout_s": 180,
+      "source_dir": "data/project-checks/projected-hopf-square-8G",
+      "alpha_dag_values": 193,
+      "binary_variant": "projected",
+      "raw_dir": "logs/regression/projected-hopf-square-8G",
+      "scope_pid": 132984,
+      "evaluator_pid": 133068,
+      "equals_upstream_bytes": true
+    },
+    {
+      "suite": "regression",
+      "variant": "dag",
+      "label": "prefix2",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "test0To2",
+      "timing_source": "time.log",
+      "wall_s": 5.15,
+      "user_s": 1.61,
+      "system_s": 0.08,
+      "max_rss_kib": 86896,
+      "memory_peak_bytes": 85426176,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 0,
+      "heap_vhcomp": 0,
+      "alpha_dag_vhcomp": 0,
+      "alpha_dag_records": 37,
+      "nf_sha256": "5735c751fe19a9ab6382e418f6540717c09645ecb8ca77927b8649ad2abea5f2",
+      "counters": {
+        "normal": {
+          "hits": 0,
+          "misses": 5
+        },
+        "fill": {
+          "hits": 0,
+          "misses": 0
+        },
+        "comp": {
+          "hits": 0,
+          "misses": 0
+        },
+        "transp": {
+          "hits": 0,
+          "misses": 0
+        },
+        "swap": {
+          "hits": 0,
+          "misses": 0
+        },
+        "envAct": {
+          "hits": 0,
+          "misses": 0
+        },
+        "occurs": {
+          "hits": 0,
+          "misses": 0
+        },
+        "freeMask": {
+          "hits": 0,
+          "misses": 0
+        },
+        "constructor": {
+          "hits": 0,
+          "misses": 0
+        },
+        "hcomp": {
+          "hits": 0,
+          "misses": 0
+        },
+        "hcompLine": {
+          "hits": 0,
+          "misses": 0
+        },
+        "evalSystem": {
+          "hits": 0,
+          "misses": 1
+        },
+        "envFace": {
+          "hits": 0,
+          "misses": 0
+        },
+        "act": {
+          "hits": 0,
+          "misses": 0
+        },
+        "face": {
+          "hits": 0,
+          "misses": 0
+        },
+        "childBounds": {
+          "hits": 0,
+          "misses": 0
+        },
+        "support": {
+          "hits": 0,
+          "misses": 0
+        },
+        "string": {
+          "hits": 0,
+          "misses": 0
+        },
+        "free": {
+          "hits": 3,
+          "misses": 10
+        },
+        "environment": {
+          "hits": 1,
+          "misses": 7
+        },
+        "intern": {
+          "hits": 0,
+          "misses": 0
+        },
+        "identity": {
+          "hits": 0,
+          "misses": 0
+        },
+        "eval": {
+          "hits": 0,
+          "misses": 7
+        },
+        "supportSkip": {
+          "hits": 0,
+          "misses": 0
+        }
+      },
+      "counters_final": true,
+      "timeout_s": 180,
+      "source_dir": "data/project-checks/projected-prefix2-8G",
+      "alpha_dag_values": 5,
+      "binary_variant": "projected",
+      "raw_dir": "logs/regression/projected-prefix2-8G",
+      "scope_pid": 123963,
+      "evaluator_pid": 124085,
+      "equals_upstream_bytes": true
+    },
+    {
+      "suite": "regression",
+      "variant": "dag",
+      "label": "prefix3",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "test0To3",
+      "timing_source": "time.log",
+      "wall_s": 3.98,
+      "user_s": 1.67,
+      "system_s": 0.1,
+      "max_rss_kib": 86948,
+      "memory_peak_bytes": 85078016,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 4,
+      "heap_vhcomp": 3,
+      "alpha_dag_vhcomp": 3,
+      "alpha_dag_records": 106,
+      "nf_sha256": "bcef9f177958b14a3b57e3e662e6da6fcc768f18e1724646f55e317be46d1602",
+      "counters": {
+        "normal": {
+          "hits": 59,
+          "misses": 43
+        },
+        "fill": {
+          "hits": 0,
+          "misses": 0
+        },
+        "comp": {
+          "hits": 0,
+          "misses": 0
+        },
+        "transp": {
+          "hits": 0,
+          "misses": 0
+        },
+        "swap": {
+          "hits": 0,
+          "misses": 0
+        },
+        "envAct": {
+          "hits": 0,
+          "misses": 8
+        },
+        "occurs": {
+          "hits": 0,
+          "misses": 0
+        },
+        "freeMask": {
+          "hits": 0,
+          "misses": 0
+        },
+        "constructor": {
+          "hits": 10,
+          "misses": 1
+        },
+        "hcomp": {
+          "hits": 0,
+          "misses": 4
+        },
+        "hcompLine": {
+          "hits": 0,
+          "misses": 1
+        },
+        "evalSystem": {
+          "hits": 2,
+          "misses": 22
+        },
+        "envFace": {
+          "hits": 0,
+          "misses": 16
+        },
+        "act": {
+          "hits": 0,
+          "misses": 20
+        },
+        "face": {
+          "hits": 0,
+          "misses": 14
+        },
+        "childBounds": {
+          "hits": 0,
+          "misses": 0
+        },
+        "support": {
+          "hits": 67,
+          "misses": 22
+        },
+        "string": {
+          "hits": 0,
+          "misses": 0
+        },
+        "free": {
+          "hits": 253,
+          "misses": 181
+        },
+        "environment": {
+          "hits": 131,
+          "misses": 156
+        },
+        "intern": {
+          "hits": 0,
+          "misses": 0
+        },
+        "identity": {
+          "hits": 0,
+          "misses": 0
+        },
+        "eval": {
+          "hits": 52,
+          "misses": 265
+        },
+        "supportSkip": {
+          "hits": 55,
+          "misses": 34
+        }
+      },
+      "counters_final": true,
+      "timeout_s": 180,
+      "source_dir": "data/project-checks/projected-prefix3-8G",
+      "alpha_dag_values": 22,
+      "binary_variant": "projected",
+      "raw_dir": "logs/regression/projected-prefix3-8G",
+      "scope_pid": 126280,
+      "evaluator_pid": 126351,
+      "equals_upstream_bytes": true
+    },
+    {
+      "suite": "regression",
+      "variant": "dag",
+      "label": "prefix4",
+      "memory_max_bytes": 8589934592,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "test0To4",
+      "timing_source": "time.log",
+      "wall_s": 5.52,
+      "user_s": 1.7,
+      "system_s": 0.07,
+      "max_rss_kib": 87368,
+      "memory_peak_bytes": 85209088,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 22,
+      "heap_vhcomp": 21,
+      "alpha_dag_vhcomp": 12,
+      "alpha_dag_records": 89,
+      "nf_sha256": "6b8e72f028b38a99c7140a0c6741e5b5e4b97d7ca30d84b78e759e856ae53738",
+      "counters": {
+        "normal": {
+          "hits": 86,
+          "misses": 33
+        },
+        "fill": {
+          "hits": 0,
+          "misses": 0
+        },
+        "comp": {
+          "hits": 0,
+          "misses": 4
+        },
+        "transp": {
+          "hits": 0,
+          "misses": 24
+        },
+        "swap": {
+          "hits": 5,
+          "misses": 34
+        },
+        "envAct": {
+          "hits": 0,
+          "misses": 7
+        },
+        "occurs": {
+          "hits": 0,
+          "misses": 0
+        },
+        "freeMask": {
+          "hits": 0,
+          "misses": 0
+        },
+        "constructor": {
+          "hits": 39,
+          "misses": 2
+        },
+        "hcomp": {
+          "hits": 0,
+          "misses": 24
+        },
+        "hcompLine": {
+          "hits": 0,
+          "misses": 17
+        },
+        "evalSystem": {
+          "hits": 2,
+          "misses": 45
+        },
+        "envFace": {
+          "hits": 0,
+          "misses": 59
+        },
+        "act": {
+          "hits": 0,
+          "misses": 20
+        },
+        "face": {
+          "hits": 0,
+          "misses": 14
+        },
+        "childBounds": {
+          "hits": 0,
+          "misses": 0
+        },
+        "support": {
+          "hits": 237,
+          "misses": 50
+        },
+        "string": {
+          "hits": 0,
+          "misses": 0
+        },
+        "free": {
+          "hits": 735,
+          "misses": 243
+        },
+        "environment": {
+          "hits": 223,
+          "misses": 431
+        },
+        "intern": {
+          "hits": 0,
+          "misses": 0
+        },
+        "identity": {
+          "hits": 0,
+          "misses": 0
+        },
+        "eval": {
+          "hits": 152,
+          "misses": 609
+        },
+        "supportSkip": {
+          "hits": 214,
+          "misses": 34
+        }
+      },
+      "counters_final": true,
+      "timeout_s": 180,
+      "source_dir": "data/project-checks/projected-prefix4-8G",
+      "alpha_dag_values": 22,
+      "binary_variant": "projected",
+      "raw_dir": "logs/regression/projected-prefix4-8G",
+      "scope_pid": 127758,
+      "evaluator_pid": 127831,
+      "equals_upstream_bytes": true
+    },
+    {
+      "suite": "face-checks",
+      "variant": "upstream",
+      "label": "diagonal",
+      "memory_max_bytes": 4294967296,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "diagonal",
+      "timing_source": "time.log",
+      "wall_s": 0.26,
+      "user_s": 0.0,
+      "system_s": 0.02,
+      "max_rss_kib": 7836,
+      "memory_peak_bytes": 8237056,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 0,
+      "heap_vhcomp": 0,
+      "alpha_dag_vhcomp": 0,
+      "alpha_dag_records": 9,
+      "nf_sha256": "9c766d85420205fd8d12da2cacb23c89e240d21d3993b6d19e8aaecc3823c1e3",
+      "counters": null,
+      "counters_final": null,
+      "timeout_s": 180,
+      "source_dir": "data/kernel/upstream-diagonal-4G",
+      "alpha_dag_values": 3,
+      "raw_dir": "logs/face-checks/upstream-diagonal-4G",
+      "scope_pid": 42112,
+      "evaluator_pid": 42170
+    },
+    {
+      "suite": "face-checks",
+      "variant": "upstream",
+      "label": "ignored",
+      "memory_max_bytes": 4294967296,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "ignored",
+      "timing_source": "time.log",
+      "wall_s": 0.03,
+      "user_s": 0.0,
+      "system_s": 0.0,
+      "max_rss_kib": 8068,
+      "memory_peak_bytes": 4505600,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 1,
+      "heap_vhcomp": 1,
+      "alpha_dag_vhcomp": 1,
+      "alpha_dag_records": 10,
+      "nf_sha256": "21bbf2023dd934ec31ff5296ae17dafb07a47fe7ceeb5cedc9ca39a454dddc4c",
+      "counters": null,
+      "counters_final": null,
+      "timeout_s": 180,
+      "source_dir": "data/kernel/upstream-ignored-4G",
+      "alpha_dag_values": 3,
+      "raw_dir": "logs/face-checks/upstream-ignored-4G",
+      "scope_pid": 42297,
+      "evaluator_pid": 42304
+    },
+    {
+      "suite": "face-checks",
+      "variant": "upstream",
+      "label": "observed",
+      "memory_max_bytes": 4294967296,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "observed",
+      "timing_source": "time.log",
+      "wall_s": 0.04,
+      "user_s": 0.0,
+      "system_s": 0.0,
+      "max_rss_kib": 8048,
+      "memory_peak_bytes": 5165056,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 0,
+      "heap_vhcomp": 0,
+      "alpha_dag_vhcomp": 0,
+      "alpha_dag_records": 2,
+      "nf_sha256": "6a466a730768df64373f9cf17fd602c0dfcf5d6dc7c103936ed6c3b5d89ea418",
+      "counters": null,
+      "counters_final": null,
+      "timeout_s": 180,
+      "source_dir": "data/kernel/upstream-observed-4G",
+      "alpha_dag_values": 2,
+      "raw_dir": "logs/face-checks/upstream-observed-4G",
+      "scope_pid": 42358,
+      "evaluator_pid": 42434
+    },
+    {
+      "suite": "face-checks",
+      "variant": "upstream",
+      "label": "turn",
+      "memory_max_bytes": 4294967296,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "turn",
+      "timing_source": "time.log",
+      "wall_s": 0.02,
+      "user_s": 0.0,
+      "system_s": 0.0,
+      "max_rss_kib": 8052,
+      "memory_peak_bytes": 4902912,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 0,
+      "heap_vhcomp": 0,
+      "alpha_dag_vhcomp": 0,
+      "alpha_dag_records": 9,
+      "nf_sha256": "70da64bd8ffba8cfbd215ffae97e9c4d9b7311555b373b67c8befdee6e33473d",
+      "counters": null,
+      "counters_final": null,
+      "timeout_s": 180,
+      "source_dir": "data/kernel/upstream-turn-4G",
+      "alpha_dag_values": 3,
+      "raw_dir": "logs/face-checks/upstream-turn-4G",
+      "scope_pid": 42255,
+      "evaluator_pid": 42270
+    },
+    {
+      "suite": "face-checks",
+      "variant": "dag",
+      "label": "diagonal",
+      "memory_max_bytes": 4294967296,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "diagonal",
+      "timing_source": "time.log",
+      "wall_s": 0.07,
+      "user_s": 0.01,
+      "system_s": 0.02,
+      "max_rss_kib": 11396,
+      "memory_peak_bytes": 8024064,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 0,
+      "heap_vhcomp": 0,
+      "alpha_dag_vhcomp": 0,
+      "alpha_dag_records": 9,
+      "nf_sha256": "9c766d85420205fd8d12da2cacb23c89e240d21d3993b6d19e8aaecc3823c1e3",
+      "counters": {
+        "normal": {
+          "hits": 0,
+          "misses": 3
+        },
+        "constructor": {
+          "hits": 0,
+          "misses": 0
+        },
+        "support": {
+          "hits": 0,
+          "misses": 0
+        },
+        "eval": {
+          "hits": 0,
+          "misses": 10
+        },
+        "environment": {
+          "hits": 4,
+          "misses": 7
+        },
+        "free": {
+          "hits": 4,
+          "misses": 8
+        },
+        "identity": {
+          "hits": 0,
+          "misses": 0
+        },
+        "string": {
+          "hits": 0,
+          "misses": 0
+        },
+        "intern": {
+          "hits": 0,
+          "misses": 0
+        },
+        "evalSystem": {
+          "hits": 0,
+          "misses": 1
+        },
+        "supportSkip": {
+          "hits": 0,
+          "misses": 0
+        }
+      },
+      "counters_final": true,
+      "timeout_s": 180,
+      "source_dir": "data/project-kernel/dag-diagonal-4G",
+      "alpha_dag_values": 3,
+      "raw_dir": "logs/face-checks/dag-diagonal-4G",
+      "scope_pid": 327574,
+      "evaluator_pid": 327631,
+      "binary_sha256": "c1fa8f45756a62a97ff8278013ac9a22574b429686faa3fbc80d60dc87019fc7",
+      "equals_upstream_bytes": true
+    },
+    {
+      "suite": "face-checks",
+      "variant": "dag",
+      "label": "ignored",
+      "memory_max_bytes": 4294967296,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "ignored",
+      "timing_source": "time.log",
+      "wall_s": 0.04,
+      "user_s": 0.0,
+      "system_s": 0.02,
+      "max_rss_kib": 11200,
+      "memory_peak_bytes": 7614464,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 1,
+      "heap_vhcomp": 1,
+      "alpha_dag_vhcomp": 1,
+      "alpha_dag_records": 10,
+      "nf_sha256": "21bbf2023dd934ec31ff5296ae17dafb07a47fe7ceeb5cedc9ca39a454dddc4c",
+      "counters": {
+        "normal": {
+          "hits": 0,
+          "misses": 3
+        },
+        "hcomp": {
+          "hits": 0,
+          "misses": 1
+        },
+        "hcompLine": {
+          "hits": 0,
+          "misses": 1
+        },
+        "constructor": {
+          "hits": 0,
+          "misses": 1
+        },
+        "support": {
+          "hits": 0,
+          "misses": 0
+        },
+        "eval": {
+          "hits": 0,
+          "misses": 18
+        },
+        "environment": {
+          "hits": 8,
+          "misses": 10
+        },
+        "free": {
+          "hits": 5,
+          "misses": 10
+        },
+        "identity": {
+          "hits": 0,
+          "misses": 0
+        },
+        "string": {
+          "hits": 0,
+          "misses": 0
+        },
+        "intern": {
+          "hits": 0,
+          "misses": 0
+        },
+        "evalSystem": {
+          "hits": 0,
+          "misses": 1
+        },
+        "supportSkip": {
+          "hits": 0,
+          "misses": 0
+        }
+      },
+      "counters_final": true,
+      "timeout_s": 180,
+      "source_dir": "data/project-kernel/dag-ignored-4G",
+      "alpha_dag_values": 3,
+      "raw_dir": "logs/face-checks/dag-ignored-4G",
+      "scope_pid": 327823,
+      "evaluator_pid": 327848,
+      "binary_sha256": "c1fa8f45756a62a97ff8278013ac9a22574b429686faa3fbc80d60dc87019fc7",
+      "equals_upstream_bytes": true
+    },
+    {
+      "suite": "face-checks",
+      "variant": "dag",
+      "label": "observed",
+      "memory_max_bytes": 4294967296,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "observed",
+      "timing_source": "time.log",
+      "wall_s": 0.05,
+      "user_s": 0.01,
+      "system_s": 0.02,
+      "max_rss_kib": 11520,
+      "memory_peak_bytes": 8335360,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 0,
+      "heap_vhcomp": 0,
+      "alpha_dag_vhcomp": 0,
+      "alpha_dag_records": 2,
+      "nf_sha256": "6a466a730768df64373f9cf17fd602c0dfcf5d6dc7c103936ed6c3b5d89ea418",
+      "counters": {
+        "normal": {
+          "hits": 1,
+          "misses": 2
+        },
+        "constructor": {
+          "hits": 1,
+          "misses": 1
+        },
+        "support": {
+          "hits": 0,
+          "misses": 0
+        },
+        "eval": {
+          "hits": 4,
+          "misses": 26
+        },
+        "environment": {
+          "hits": 12,
+          "misses": 16
+        },
+        "free": {
+          "hits": 19,
+          "misses": 15
+        },
+        "identity": {
+          "hits": 0,
+          "misses": 0
+        },
+        "string": {
+          "hits": 0,
+          "misses": 0
+        },
+        "intern": {
+          "hits": 0,
+          "misses": 0
+        },
+        "evalSystem": {
+          "hits": 0,
+          "misses": 2
+        },
+        "supportSkip": {
+          "hits": 0,
+          "misses": 0
+        }
+      },
+      "counters_final": true,
+      "timeout_s": 180,
+      "source_dir": "data/project-kernel/dag-observed-4G",
+      "alpha_dag_values": 2,
+      "raw_dir": "logs/face-checks/dag-observed-4G",
+      "scope_pid": 327896,
+      "evaluator_pid": 327920,
+      "binary_sha256": "c1fa8f45756a62a97ff8278013ac9a22574b429686faa3fbc80d60dc87019fc7",
+      "equals_upstream_bytes": true
+    },
+    {
+      "suite": "face-checks",
+      "variant": "dag",
+      "label": "turn",
+      "memory_max_bytes": 4294967296,
+      "swap_max_bytes": 0,
+      "status": "success",
+      "exit_status": 0,
+      "expression": "turn",
+      "timing_source": "time.log",
+      "wall_s": 0.03,
+      "user_s": 0.01,
+      "system_s": 0.0,
+      "max_rss_kib": 11412,
+      "memory_peak_bytes": 7704576,
+      "cgroup_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "tree_vhcomp": 0,
+      "heap_vhcomp": 0,
+      "alpha_dag_vhcomp": 0,
+      "alpha_dag_records": 9,
+      "nf_sha256": "70da64bd8ffba8cfbd215ffae97e9c4d9b7311555b373b67c8befdee6e33473d",
+      "counters": {
+        "normal": {
+          "hits": 0,
+          "misses": 3
+        },
+        "constructor": {
+          "hits": 0,
+          "misses": 0
+        },
+        "support": {
+          "hits": 0,
+          "misses": 0
+        },
+        "eval": {
+          "hits": 0,
+          "misses": 13
+        },
+        "environment": {
+          "hits": 5,
+          "misses": 9
+        },
+        "free": {
+          "hits": 5,
+          "misses": 10
+        },
+        "identity": {
+          "hits": 0,
+          "misses": 0
+        },
+        "string": {
+          "hits": 0,
+          "misses": 0
+        },
+        "intern": {
+          "hits": 0,
+          "misses": 0
+        },
+        "evalSystem": {
+          "hits": 0,
+          "misses": 1
+        },
+        "supportSkip": {
+          "hits": 0,
+          "misses": 0
+        }
+      },
+      "counters_final": true,
+      "timeout_s": 180,
+      "source_dir": "data/project-kernel/dag-turn-4G",
+      "alpha_dag_values": 3,
+      "raw_dir": "logs/face-checks/dag-turn-4G",
+      "scope_pid": 327671,
+      "evaluator_pid": 327763,
+      "binary_sha256": "c1fa8f45756a62a97ff8278013ac9a22574b429686faa3fbc80d60dc87019fc7",
+      "equals_upstream_bytes": true
+    }
+  ]
+}
