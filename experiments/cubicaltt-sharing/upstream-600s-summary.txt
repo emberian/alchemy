@@ -1,0 +1,6 @@
+11:09:12 upstream ikj status=success rc=0 user_s=22.14 rss_kb=1657116 peak_b=1696100352 nf=58fe652327d5
+11:09:36 upstream jki status=success rc=0 user_s=23.16 rss_kb=1652616 peak_b=1690689536 nf=c8a2b3912cda
+11:12:12 upstream ijk status=error rc=143 user_s= rss_kb= peak_b=? nf=none
+11:14:52 upstream jik status=error rc=143 user_s= rss_kb= peak_b=? nf=none
+11:16:09 upstream kij status=success rc=0 user_s=73.66 rss_kb=4453204 peak_b=4564500480 nf=5a544a7a4a7c
+11:17:24 upstream kji status=success rc=0 user_s=72.44 rss_kb=5478432 peak_b=5616267264 nf=379f45506e1e
