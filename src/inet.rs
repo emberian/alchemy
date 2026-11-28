@@ -676,7 +676,123 @@ impl Package {
         })
     }
 
-    /// 29-cell self-replicating package `R` (`21 γ₀, 6 γ₁, 1 δ, 1 ε`) under full
+    /// General `(8m + 5)`-cell self-replicator family `R_m` (`m >= 2`) under full
+    /// Lafont commutation (`commute_con0_con1 = true`):
+    /// - Cell counts: `[5m + 6, 3m - 3, 1, 1]` (`8m + 5` cells total, always odd, with
+    ///   strictly **1** `δ`-cell for every `m`!);
+    /// - Productive homocollision: `R_m + R_m -> m R_m + E` (`Δr = m - 2, Δe = +1`);
+    /// - Catabolic channels: `R_m + E -> E`, `E + R_m -> E`, `E + E -> E`.
+    ///
+    /// Phase transition in well-mixed mass-action kinetics:
+    /// - `m = 3` (`R_29`, `Δr = +1`): subcritical (`e = r` nullcline has `dr/dt < 0`),
+    ///   spiraling into `1 x E` extinction under random pairing;
+    /// - `m = 4` (`R_37`, `Δr = +2`): critical boundary (`dr/dt = 0` at leading order on `e = r`);
+    /// - `m >= 5` (`R_45`, `Δr >= +3`): supercritical! Growth at low `e/r` balances
+    ///   finite-bath throttling (`p_commit = 2 / (m - 2)` on `e = ...`), sustaining an
+    ///   endogenous homeostatic steady state for millions of collisions with zero chemostat!
+    pub fn replicator_m(m: usize) -> Self {
+        assert!(m >= 2, "replicator_m requires m >= 2 daughter copies");
+        ScratchBuilder::build(|b| {
+            // 1. Outer wrapper `W(P_m, Q) = λx. ((x P_m) Q)` (`3 γ₀`)
+            let ol = b.add_cell(CellKind::Con0);
+            let oa = b.add_cell(CellKind::Con0);
+            let ob = b.add_cell(CellKind::Con0);
+            b.link(Port::new(ol, 1), Port::new(oa, 0));
+            b.link(Port::new(ol, 2), Port::new(ob, 2));
+            b.link(Port::new(oa, 2), Port::new(ob, 0));
+
+            // 2. `γ₁`-copyable duplicator module `Q = γ₀(δ(x,y), γ₀(x,y))` (`2 γ₀, 1 δ`)
+            let qd = b.add_cell(CellKind::Con0);
+            let qy = b.add_cell(CellKind::Con0);
+            let qf = b.add_cell(CellKind::Dup);
+            b.link(Port::new(ob, 1), Port::new(qd, 0));
+            b.link(Port::new(qd, 1), Port::new(qf, 0));
+            b.link(Port::new(qd, 2), Port::new(qy, 0));
+            b.link(Port::new(qy, 1), Port::new(qf, 1));
+            b.link(Port::new(qy, 2), Port::new(qf, 2));
+
+            // 3. Input spine `h, j, k` (`3 γ₀`) receiving `(P_R, Q_R, Q_L)`
+            let h = b.add_cell(CellKind::Con0);
+            let j = b.add_cell(CellKind::Con0);
+            let k = b.add_cell(CellKind::Con0);
+            b.link(Port::new(oa, 1), Port::new(h, 0));
+            b.link(Port::new(h, 2), Port::new(j, 0));
+            b.link(Port::new(j, 2), Port::new(k, 0));
+
+            // 4. Balanced `Con1` fan tree at `k:1` producing `2m - 2` copies of `Q_L`
+            //    (`2m - 3` `Con1` cells):
+            let q_needed = 2 * m - 2;
+            let mut q_leaves = VecDeque::with_capacity(q_needed);
+            let f0 = b.add_cell(CellKind::Con1);
+            b.link(Port::new(k, 1), Port::new(f0, 0));
+            q_leaves.push_back(Port::new(f0, 1));
+            q_leaves.push_back(Port::new(f0, 2));
+            while q_leaves.len() < q_needed {
+                let parent_aux = q_leaves.pop_front().unwrap();
+                let fn_cell = b.add_cell(CellKind::Con1);
+                b.link(parent_aux, Port::new(fn_cell, 0));
+                q_leaves.push_back(Port::new(fn_cell, 1));
+                q_leaves.push_back(Port::new(fn_cell, 2));
+            }
+            let q_leaves: Vec<Port> = q_leaves.into_iter().collect();
+
+            // 5. `m - 1` `P`-duplication stages (`2m - 2` `Con0` cells) turning `h:1` into
+            //    `m` copies of `P_m`:
+            let mut p_avail = VecDeque::with_capacity(m);
+            p_avail.push_back(Port::new(h, 1));
+            for s in 0..(m - 1) {
+                let p_in = p_avail.pop_front().unwrap();
+                let q_src = if s == 0 {
+                    Port::new(j, 1)
+                } else {
+                    q_leaves[s - 1]
+                };
+                let vs = b.add_cell(CellKind::Con0);
+                let ws = b.add_cell(CellKind::Con0);
+                b.link(q_src, Port::new(vs, 0));
+                b.link(p_in, Port::new(vs, 1));
+                b.link(Port::new(vs, 2), Port::new(ws, 0));
+                p_avail.push_back(Port::new(ws, 1));
+                p_avail.push_back(Port::new(ws, 2));
+            }
+            let p_leaves: Vec<Port> = p_avail.into_iter().collect();
+
+            // 6. Output `Con1` tree at `k:2` with `m + 1` leaves (`m` `Con1` cells):
+            //    `m` daughter wrappers `W(P_i, Q_i)` + `1` `Era` cell!
+            let out_needed = m + 1;
+            let mut out_leaves = VecDeque::with_capacity(out_needed);
+            let t0 = b.add_cell(CellKind::Con1);
+            b.link(Port::new(k, 2), Port::new(t0, 0));
+            out_leaves.push_back(Port::new(t0, 1));
+            out_leaves.push_back(Port::new(t0, 2));
+            while out_leaves.len() < out_needed {
+                let parent_aux = out_leaves.pop_front().unwrap();
+                let tn_cell = b.add_cell(CellKind::Con1);
+                b.link(parent_aux, Port::new(tn_cell, 0));
+                out_leaves.push_back(Port::new(tn_cell, 1));
+                out_leaves.push_back(Port::new(tn_cell, 2));
+            }
+            let out_leaves: Vec<Port> = out_leaves.into_iter().collect();
+
+            for i in 0..m {
+                let dl = b.add_cell(CellKind::Con0);
+                let da = b.add_cell(CellKind::Con0);
+                let db = b.add_cell(CellKind::Con0);
+                b.link(out_leaves[i], Port::new(dl, 0));
+                b.link(Port::new(dl, 1), Port::new(da, 0));
+                b.link(Port::new(dl, 2), Port::new(db, 2));
+                b.link(Port::new(da, 2), Port::new(db, 0));
+                b.link(Port::new(da, 1), p_leaves[i]);
+                b.link(Port::new(db, 1), q_leaves[(m - 2) + i]);
+            }
+            let er = b.add_cell(CellKind::Era);
+            b.link(out_leaves[m], Port::new(er, 0));
+
+            Port::new(ol, 0)
+        })
+    }
+
+    /// 29-cell self-replicating package `R = R_3` (`21 γ₀, 6 γ₁, 1 δ, 1 ε`) under full
     /// Lafont commutation (`commute_con0_con1 = true`):
     /// - `R + R -> 3 R + E` (92 interactions + 1 `APP` + 3 `CLEAVE`s),
     /// - `R + E -> E` (42 interactions),

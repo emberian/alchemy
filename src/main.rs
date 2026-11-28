@@ -244,6 +244,48 @@ fn cmd_soup(n_collisions: u64) {
     }
 }
 
+fn cmd_phase(n_collisions: u64) {
+    println!(
+        "=== Mass-Action Survival Phase Transition in Conserved Bath ({} collisions/run) ===",
+        n_collisions
+    );
+    let cfg = ReduceConfig {
+        max_steps: 8192,
+        commute_con0_con1: true,
+        cleave_root_con1: true,
+    };
+    for m in [2usize, 3, 4, 5, 6] {
+        let rm = Package::replicator_m(m);
+        let e = Package::era();
+        // Fixed finite bath sized for ~120 replicators max carrying capacity:
+        let bath = Bath::new(3_600, 1_500, 160, 400);
+        let mut flask = CombinatorFlask::new(bath, cfg, 0x5EED_0000 + (m as u64));
+        let sp_r = flask.seed(rm, 40, Some(&format!("R_{}", 8 * m + 5)));
+        let sp_e = flask.seed(e, 10, Some("E"));
+        flask.run(n_collisions);
+        let r_end = flask.species[sp_r.0 as usize].live_count;
+        let e_end = flask.species[sp_e.0 as usize].live_count;
+        let ratio = if r_end > 0 {
+            (e_end as f64) / (r_end as f64)
+        } else {
+            f64::NAN
+        };
+        println!(
+            "  m={} (R_{}, Δr=+{}): after {:>8} collisions -> R={:>4}, E={:>4} (E/R={:.3}), committed={}, bath_δ_aborts={}, bath={}",
+            m,
+            8 * m + 5,
+            m - 2,
+            flask.total_collisions,
+            r_end,
+            e_end,
+            ratio,
+            flask.committed_collisions,
+            flask.aborts_bath[2],
+            flask.bath
+        );
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
@@ -251,6 +293,13 @@ fn main() {
         Some("replicator") => cmd_replicator(),
         Some("genetic") => cmd_genetic(),
         Some("enumerate") => cmd_enumerate(),
+        Some("phase") => {
+            let n = args
+                .get(2)
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(200_000);
+            cmd_phase(n);
+        }
         Some("soup") => {
             let n = args
                 .get(2)
@@ -506,6 +555,23 @@ mod tests {
             Err(AbortReason::IrreducibleCut)
         );
         assert_eq!(b_strict, snap);
+
+        // Verify generalized balanced-tree family `replicator_m(m)` for m = 2, 3, 4, 5:
+        // Every `m >= 2` satisfies `R_m + R_m -> m R_m + E` with cell counts `[5m+6, 3m-3, 1, 1]`!
+        for m in [2usize, 3, 4, 5] {
+            let rm = Package::replicator_m(m);
+            assert_eq!(
+                rm.cell_counts(),
+                Bath::new((5 * m + 6) as u64, (3 * m - 3) as u64, 1, 1)
+            );
+            let mut b_m = Bath::new(400, 400, 400, 400);
+            let out_m = arena
+                .collide_packages(&rm, &rm, &mut b_m, cfg)
+                .expect("R_m + R_m must commit in ample bath");
+            assert_eq!(out_m.products.len(), m + 1);
+            assert_eq!(out_m.products.iter().filter(|&p| *p == rm).count(), m);
+            assert_eq!(out_m.products.iter().filter(|&p| *p == e).count(), 1);
+        }
 
         // Starved bath must roll back cleanly with zero leak:
         let mut b_starved = Bath::new(22, 9, 5, 13);
