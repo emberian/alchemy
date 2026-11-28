@@ -6,7 +6,7 @@
 
 ## 1. The Question and Experimental Setup
 
-Note 03 ([`notes/03-cubical-sharing-normaliser.md`](03-cubical-sharing-normaliser.md)) demonstrated $307.2\times$ boundary-evaluation collapse in our standalone Rust De Morgan cubical normaliser (`src/cubical.rs`), where interval terms and cofibrations are hash-consed binary/ternary decision diagrams from the ground up. The external review rightly asked whether memoisation and support-skipping also rescue the **real** Haskell evaluator in Anders Mörtberg's [`mortberg/cubicaltt`](https://github.com/mortberg/cubicaltt) (`branch pi4s3_nobug`, commit `6f4b9609f0ed601ccfff39c4f6bf0f75432e9365`) on Guillaume Brunerie's Hopf-fibration contraction benchmark `fibContrHopfThree(test0To4)` (`examples/brunerie3.ctt`) across all six axis permutations (`ijk, ikj, jik, jki, kij, kji`), where upstream historically succeeded only on `ikj` and `jki` and ran out of memory on the other four.
+Note 03 ([`notes/03-cubical-sharing-normaliser.md`](03-cubical-sharing-normaliser.md)) demonstrated $307.2\times$ boundary-evaluation collapse in our standalone Rust De Morgan cubical normaliser (`src/cubical.rs`), where interval terms and cofibrations are hash-consed binary/ternary decision diagrams from the ground up. The external review rightly asked whether memoisation and support-skipping also rescue the **real** Haskell evaluator in Anders Mörtberg's [`mortberg/cubicaltt`](https://github.com/mortberg/cubicaltt) (`branch pi4s3_nobug`, commit `6f4b9609f0ed601ccfff39c4f6bf0f75432e9365`) on Guillaume Brunerie's Hopf-fibration contraction benchmark `fibContrHopfThree(test0To4)` (`examples/brunerie3.ctt`) across all six axis permutations (`ijk, ikj, jik, jki, kij, kji`), where Mörtberg's 8 GB laptop finished only `ikj` and `jki`. On an unloaded box with an 8 GB cap, unpatched upstream also finishes `kij` and `kji` (73.7 s and 72.4 s user, 4.6 and 5.6 GB); `ijk` and `jik` are killed at 8 GB and again at 20 GB ([wave-three results](../experiments/cubicaltt-sharing/canon/RESULTS.md)).
 
 We built two instrumented binaries with GHC `9.6.7` (`-O2 -fno-full-laziness -fno-cse`):
 1. **`cubicaltt-upstream`** ([`upstream-observer.patch`](../experiments/cubicaltt-sharing/upstream-observer.patch)): unmodified `Eval.hs` plus a post-evaluation normal-form observer (`Observe.hs`) that traverses the resulting `Val` once to record:
@@ -48,6 +48,8 @@ Three concrete facts jump out of this table:
 
 ## 3. Finding 2: All Six Axis Orders Under Bolt-On Nominal Memoisation
 
+*The timeouts for `kij` and `kji` in this table are an effect of the 180 s window on a box at load 240 to 310, not of the term: both finish in about 73 s of CPU when the box is quiet. Only `ijk` and `jik` remain unfinished.*
+
 Next, we ran all six axis orders (`ijk, ikj, jik, jki, kij, kji`) under the 8 GiB / zero-swap cgroup cap (`180s` standard benchmark window, plus `900s`–`3600s` extended windows; note the shared host ran at load average ~240–310, so `180` wall seconds delivered `46.7–68.3` user CPU seconds):
 
 | Axis order | `upstream` (180s) status / user CPU / RSS | `dag` (180s) status / user CPU / RSS | `dag` `eval` hits / misses | `dag` `normal` hits / misses | `dag` `supportSkip` skips / checks | `dag` `hcomp` + `transGlue` hits / misses |
@@ -82,5 +84,16 @@ The telemetry counters isolate the exact mechanism—and give a **negative resul
 The two halves of this experiment close the loop between [`src/cubical.rs`](../src/cubical.rs) and `mortberg/cubicaltt`:
 
 - **The sharing opportunity on real `fibContrHopfThree(test0To4)` is real and enormous ($124\times\text{–}150\times$):** only `3,676` (for `ikj`) and `3,570` (for `jki`) α-distinct `VHComp` subterms exist inside the half-million-node normal forms, and upstream `cubicaltt` shares none of them on the GHC heap.
-- **Retrofitting `StableName` memoisation onto a lazy nominal `Gen n` evaluator cannot tap the `hcomp`/`transGlue` bottleneck:** lazy thunk identities and fresh nominal dimension serials defeat `hcomp`/`transGlue` key equality (`0` hits), leaving `ijk, jik, kij, kji` uncomputed.
+- **Retrofitting `StableName` memoisation onto a lazy nominal `Gen n` evaluator cannot tap the `hcomp`/`transGlue` bottleneck:** lazy thunk identities and fresh nominal dimension serials defeat `hcomp`/`transGlue` key equality (`0` hits), and it does not help `ijk` or `jik`, the two orders upstream cannot finish in 20 GB.
 - **What an evaluator actually needs to harvest that $150\times$ factor:** values and systems themselves must be **interned modulo bound-dimension α-renaming** (via de Bruijn dimension levels or canonical nominal shifts at construction time, paired with canonical cofibration/face BDDs as in `src/cubical.rs` and `obend`), so two α-equivalent `hcomp` / `transGlue` problems share the exact same integer `ValId` *before* unfolding their tube compositions.
+
+---
+
+## 5. Wave three: keys up to renaming, and what they showed
+
+Files and numbers: [`experiments/cubicaltt-sharing/canon/`](../experiments/cubicaltt-sharing/canon/RESULTS.md).
+
+- The two earlier `rc=143` exits on `ijk` and `jik` were the kernel's cgroup out-of-memory killer at the 8 GB cap, found in the system journal; no outside SIGTERM was involved.
+- Keys taken up to renaming of bound dimension names, with fresh names chosen relative to the support of each problem, make the `hcomp`, `comp` and `trans`/`transGlue` tables hit (45,227, 63,238 and 132,801 hits on `ikj` when stopped) where the StableName keys scored 0. That evaluator did not finish `ikj` in 600 s, so it is slower than upstream and its output is unverified; it is on a wip branch.
+- Section 4's last bullet is too strong. Counting distinct problems up to renaming of all names gives 124,399 distinct `hcomp` problems on `ikj` against 3,676 `hcomp` classes in the normal form. The 150-fold redundancy is in the result; the intermediate problems that build it are mostly distinct, so interning values and memoising Kan operations on those keys does not by itself harvest it.
+- A readback that interns the normal form reproduces upstream's `ikj` normal form byte for byte and holds its 550,308 `hcomp` nodes as 3,251 heap nodes, at four times the CPU and no memory saving on that order. Its runs on `ijk` and `jik` were stopped early and show nothing.
