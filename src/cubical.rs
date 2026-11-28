@@ -1404,11 +1404,13 @@ impl CubicalEngine {
         }
     }
 
-    /// **Degree isomorphism `ξ : Ω³S³ → ℤ` (`Ljungström–Mörtberg` Cor. 3.10 & §6.3):**
-    /// Evaluates the signed degree of a closed 3-cube `cube(v_i, v_j, v_k) : S³ = Susp S²`
-    /// by Kan transport along `v_k` in the delooping family over `S³` (`merid(z : S²) ↦ +deg₂(z)`),
-    /// reducing each 2-sphere meridian payload `z(v_i, v_j) : S²` via `transport_hopf_s2` (`e₂`)
-    /// and `winding_s1` (`e₁`)!
+    /// **Signed 3-Sphere Meridian Degree (`degree_s3 : Ω³S³ → ℤ`):**
+    /// Computes the signed degree of a closed 3-cube `cube(v_i, v_j, v_k) : S³ = Susp S²`
+    /// directly by summing signed `SuspMerid(3, z, r)` crossings along `v_k` together with
+    /// active `v_k = 0` / `v_k = 1` `HComp`-wall contributions, delegating each 2-sphere
+    /// meridian payload `z(v_i, v_j) : S²` to `degree_s2_surface` (`transport_hopf_s2` +
+    /// `winding_s1`). Note: this is a direct degree-extraction function on `Susp S²` values,
+    /// NOT a general `Glue`/universe `transp` reducer (see `HORSESHIT.md`).
     pub fn degree_s3(&mut self, cube: ValId, v_i: u16, v_j: u16, v_k: u16) -> i64 {
         self.stats.transp_calls += 1;
         if let Some(&d) = self.deg3_memo.get(&(cube, v_i, v_j, v_k)) {
