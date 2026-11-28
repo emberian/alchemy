@@ -323,6 +323,9 @@ pub struct FigureSample {
     pub time: f64,
     /// Esterification and water-removal exchange, each [water increases, decreases].
     pub flux_counts: [[u64; 2]; 2],
+    /// Event counts keyed by `(is_pump_exchange, |dw|)` -> `[dw > 0, dw < 0]`,
+    /// exact for networks containing `|dw| = 2` or mixed water-step channels.
+    pub event_counts_by_step: BTreeMap<(bool, usize), [u64; 2]>,
     pub crossings: BTreeMap<(usize, usize), u64>,
 }
 
@@ -343,6 +346,7 @@ impl FigureNetwork {
             occupation: vec![0.0; clocks.len()],
             time: 0.0,
             flux_counts: [[0; 2]; 2],
+            event_counts_by_step: BTreeMap::new(),
             crossings: BTreeMap::new(),
         };
         let mut i = 0;
@@ -365,8 +369,14 @@ impl FigureNetwork {
                 sample.time += dt;
                 sample.occupation[i] += dt;
                 *sample.crossings.entry((i, j)).or_default() += 1;
-                sample.flux_counts[exchange as usize][(dw < 0) as usize] +=
-                    dw.unsigned_abs() as u64;
+                let step = dw.unsigned_abs() as usize;
+                sample.flux_counts[exchange as usize][(dw < 0) as usize] += step as u64;
+                if step > 0 {
+                    sample
+                        .event_counts_by_step
+                        .entry((exchange, step))
+                        .or_default()[(dw < 0) as usize] += 1;
+                }
             }
             i = j;
         }
@@ -1438,13 +1448,18 @@ fn figure_experiment(seeds: usize, events: usize) {
                     / 2.0;
                 let [[e, h], [i, o]] = s.flux_counts.map(|r| r.map(|n| n as f64 / s.time));
                 let prod = |x: f64, y: f64| if x == y { 0.0 } else { (x - y) * (x / y).ln() };
+                let sigma: f64 = s
+                    .event_counts_by_step
+                    .values()
+                    .map(|&[up, down]| prod(up as f64 / s.time, down as f64 / s.time))
+                    .sum();
                 vec![
                     water,
                     tv,
                     edge_imbalance(&s.crossings),
                     e - h,
                     o - i,
-                    prod(e, h) + prod(i, o),
+                    sigma,
                 ]
             },
         );
