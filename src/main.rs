@@ -5,6 +5,7 @@
 //! - `cargo run -- replicator` : Replay the 29-cell conserved-bath replicator cycle (`2 R + E`).
 //! - `cargo run -- genetic`    : Verify Lafont's `!π + D_n` genetic cycle & self-repair.
 //! - `cargo run -- enumerate`  : Census of canonical reduced packages (`1..=3` cells).
+//! - `cargo run -- thermo help` lists reversible CTMC experiments.
 //! - `cargo run -- soup [N]`   : Run a conserved-bath stochastic flask for `N` collisions.
 
 //! - `cargo run -- phase [N]`  : Measure the `m = 5` mass-action survival bifurcation.
@@ -392,6 +393,12 @@ fn cmd_cubical() {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
+        Some("thermo") => {
+            if let Err(e) = alchemy::thermo::experiment(&args[2..]) {
+                eprintln!("{e}");
+                std::process::exit(2);
+            }
+        }
         Some("fig7") => cmd_fig7(),
         Some("replicator") => cmd_replicator(),
         Some("genetic") => cmd_genetic(),
