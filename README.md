@@ -1,24 +1,38 @@
 # alchemy
 
-A flask of typed terms and interaction nets where collision is cut/application and monomer mass is conserved; and, next to it, a dimension-aware sharing-graph normaliser for cubical proof terms.
+A flask of typed proof-nets and interaction nets where collision is cut/application, monomer mass is conserved, and reversible dynamics obey detailed balance; and, next to it, a dimension-aware sharing-graph normaliser and `mortberg/cubicaltt` memoisation study for cubical proof terms.
 
-Fontana and Buss's AlChemy (1994) was a flask of untyped $\lambda$-terms: two collide, one is applied to the other, the normal form goes back in. Self-maintaining organisations appeared, but untyped application duplicates and erases for free so nothing has mass. Fontana presented a linear-logic proof-net successor orally at ECAL '95 and wrote it down in Fontana & Buss (1996, IIASA WP-96-027), leaving it unimplemented. This repository builds both halves of that programme — the conserved-bath reactor and the sharing cubical evaluator — alongside machine-checked proofs and candid audits of what works and what remains open.
+Fontana and Buss's AlChemy (1994) was a flask of untyped $\lambda$-terms: two collide, one is applied to the other, the normal form goes back in. Self-maintaining organisations appeared, but untyped application duplicates and erases for free so nothing has mass. Fontana presented a linear-logic proof-net successor orally at ECAL '95 and wrote it down in Fontana & Buss (1996, IIASA WP-96-027), building a Damas–Milner prototype (`MC1`) while leaving the linear-logic proof-net chemistry (`MC2`) unimplemented. This repository builds both halves of the programme in [`START.md`](START.md) — conserved-bath and thermodynamically reversible proof-net/combinator reactors alongside cubical sharing-graph normalisers — with standalone Lean 4 proofs and cross-family adversarial audits (**GPT-6.2 Astra**, **Kimi**, **Claude**, and **Gemini 4 Carbon (High)**).
 
 ---
 
 ## Repository Map
 
-- **[`notes/01-fontana-1995-and-conservation.md`](notes/01-fontana-1995-and-conservation.md)**: Primary-source audit of ECAL '95 and IIASA WP-96-027; exact equations for Fontana's two MC2 rules (orthodox $\mathrm{MLL}^-$ cut-elimination vs. Figure 7 esterification); refutation of Footnote 7's claims about `MIX`; Girard's root $\otimes$-cleavage law; Theorems 1–3 ($\Delta S = -(3\ell - 2)$ extinction, $\le N$ water-lock, and 4-species finite-bath conservation).
-- **[`notes/02-conserved-bath-organisations.md`](notes/02-conserved-bath-organisations.md)**: Odd-cell parity law and small-package census; the 4-species $\gamma_1$-guarded Von Neumann polymerase–ribosome–genome organisation $\{P_{\text{copy}}, D_1, !P_{\text{copy}}, !D_1\}$ ($S \circ S = S$ under `commute_con0_con1 = false`); the $(8m + 5)$-cell replicator family $R_m$ ($R_m + R_m \to m\,R_m + E$ under `commute_con0_con1 = true`); and Theorem 4 deriving and verifying across $2 \times 10^6$ collisions the **mass-action survival phase transition at $m = 5$** ($e^*/r^* = \frac{2}{m - 2}$, $p_{\text{bath}}^* = \frac{4}{(m - 2)^2}$).
-- **[`notes/03-cubical-sharing-normaliser.md`](notes/03-cubical-sharing-normaliser.md)**: Primary-source localization of the 2016 Brunerie bottleneck (`f5 = h` / `fibContrHopfThree` in `brunerie3.ctt`) vs. Ljungström–Mörtberg's $\beta_3 = -2$; why thunk-based cubical evaluators lose sharing across face-restriction permutations and disjoint outer walls (`gum`); and the `DimArena` ROBDD + `CofArena` downward-closed TDD + support-projected `CubicalEngine` design.
-- **[`HORSESHIT.md`](HORSESHIT.md)**: Unvarnished audit of every current limitation, hand-coded shortcut, and open gate (`fibContrHopfThree` + `cubicaltt` vs. hand-coded $\beta_3$, near-tautological Wave 1 macro relations in `Conservation.lean` vs. proofs over `fig7SpliceHead` and port graphs, irreversible closed-box turnover vs. detailed balance, and hand-seeded vs. unseeded RAF soups).
-- **[`reviews/`](reviews/)**: Cross-family adversarial audits, survey reports (GPT-6.2 Astra), and supervisor design critiques.
-- **[`lean/Alchemy/Conservation.lean`](lean/Alchemy/Conservation.lean)**: Standalone Lean 4 file (`0 sorry`, zero external dependencies) proving `MllFormula` duality, Fontana's Figure 7 splice (`fig7_esterification_exact`) and left $\eta$-identity absorption (`fig7_eta_left_noop`), alongside Wave 1 counter/relation schemas (see `HORSESHIT.md` §2).
-- **`src/`** (zero-dependency Rust crate `alchemy`):
-  - [`src/mll.rs`](src/mll.rs): $\mathrm{MLL}^-$ and $\mathrm{MLL}_{\mathrm{MIX}}$ proof-nets, Danos–Regnier switching verifier, canonicalization modulo sequent exchange, Rule A, Rule B (Figure 7), and Girard root $\otimes$-cleavage.
-  - [`src/inet.rs`](src/inet.rs): Packed `Port(u32)` arena (`CON_0`, `CON_1`, `DUP`, `ERA`), transactional finite-bath reduction with refund-first queue priority, $O(m)$ canonical package isomorphism invariant, $\gamma_1$-guarded passive genetic codes (`!π`), ribosome (`D_n`), guarded polymerase (`P_copy`), $\delta$-recruiter (`Amp_δ`), and the $(8m + 5)$-cell replicator family `replicator_m(m)`.
-  - [`src/flask.rs`](src/flask.rs): Stochastic mass-action reactors (`CombinatorFlask`, `MllVessel`), conserved species-dissolution perturbation tests, algebraic closure / self-maintenance analyser, and exhaustive small-package enumerator.
-  - [`src/cubical.rs`](src/cubical.rs): Free De Morgan interval ROBDDs (`DimArena`), downward-closed ternary cofibration TDDs (`CofArena`) with connection pullback and left-adjoint support projection, and memoised Kan evaluation (`CubicalEngine`).
+### Notes
+- **[`notes/01-fontana-1995-and-conservation.md`](notes/01-fontana-1995-and-conservation.md)**: Primary-source audit of ECAL '95 and IIASA WP-96-027; exact equations for Fontana's two MC2 rules (orthodox $\mathrm{MLL}^-$ cut-elimination vs. Figure 7 esterification); analysis of Footnote 7 (`MIX`); root $\otimes$-cleavage; and Theorems 1–3 ($\Delta S = -(3\ell - 2)$ extinction, $\le N - N_\eta$ water-lock, and 4-species finite-bath conservation).
+- **[`notes/02-conserved-bath-organisations.md`](notes/02-conserved-bath-organisations.md)**: Odd-cell parity law; the 4-species $\gamma_1$-guarded Von Neumann polymerase–ribosome–genome set $\{P_{\text{copy}}, D_1, !P_{\text{copy}}, !D_1\}$ ($S \circ S = S$ under `commute_con0_con1 = false`); the $(8m + 5)$-cell replicator family $R_m$ ($R_m + R_m \to m\,R_m + E$ under `commute_con0_con1 = true`); and the irreversible kinetic survival threshold at $m = 5$ ($e^*/r^* = \frac{2}{m - 2}$).
+- **[`notes/03-cubical-sharing-normaliser.md`](notes/03-cubical-sharing-normaliser.md)**: Localization of the 2016 Brunerie bottleneck (`f5 = h` / `fibContrHopfThree` in `brunerie3.ctt`) vs. Ljungström–Mörtberg's $\beta_3 = -2$; why thunk-based cubical evaluators lose sharing across face-restriction permutations and disjoint outer walls (`gum`); and the `DimArena` ROBDD + `CofArena` downward-closed TDD + support-projected `CubicalEngine` design.
+- **[`notes/04-unseeded-raf-census.md`](notes/04-unseeded-raf-census.md)**: Exact 1–5 cell canonical species census (`4 + 0 + 446 + 0 + 167,232 = 167,682` input species; $2.81 \times 10^{10}$ ordered pairs); strict-polarity open-$\delta$ duplication counterexample (`22 + 426 -> 426 + 426`); Hordijk–Steel `maxRAF` / `irrRAF` food-closure vs. stoichiometric regeneration; **explicit integer Lyapunov potential ruling out consumptive regeneration across all 450 $\le 3$-cell species**; complete 5-cell homocollision diagonal (`7`-cell lower bound); 3rd-constructor $\gamma_2$ 5-cell mutual triplicators ($P + Q \to 3Q,\; Q + P \to 3P$); and 80 unseeded finite-bath soup trajectories.
+- **[`notes/05-reversible-whole-soup-thermodynamics.md`](notes/05-reversible-whole-soup-thermodynamics.md)**: Reversible Figure 7 esterification $\rightleftharpoons$ hydrolysis CTMC (Gibbs equilibrium water fraction, $N = 10^6$ bulk scaling, and driven entropy production $\dot{\Sigma} = 10.070 \pm 0.019$ at $\Delta\mu/T = 4$); and **`WholeSoupNet`**, a single-graph asynchronous reversible combinator CTMC abolishing normal-form-or-rollback transactions, dissolving 0-port vicious-circle "tar" in 64/64 thermal runs, scaling to $10^6$ live cells (`275.4 MiB` RSS), and sustaining $\dot{\Sigma} = a J_* > 0$ under activated-monomer chemostatting.
+- **[`notes/06-closed-box-mell-flask.md`](notes/06-closed-box-mell-flask.md)**: Unit-free, one-sided rank-1 polymorphic **closed-box `MELL` proof-net reactor** (`{H, K, I, !H, !K}`), where collision is `Cut`, box contraction consumes `1 F -> 1 W` and copies interiors step-by-step via local `Copier` ($\delta$) waves (`54` microsteps for `H + !H -> 2 H + 2 !H`), and the 6-call period restores all 5 species and all 9 structural monomer reserves while converting `6 F -> 6 W`.
+- **[`notes/07-cubicaltt-fibcontr-experiment.md`](notes/07-cubicaltt-fibcontr-experiment.md)** & **[`experiments/cubicaltt-sharing/`](experiments/cubicaltt-sharing/)**: Fork of `mortberg/cubicaltt` (`branch pi4s3_nobug`, commit `6f4b9609`) testing trimmed-`Env`, face, readback, and 64-bit `supportSkip` memoisation on `fibContrHopfThree(test0To4)` across all six axis orders `ijk..kji`: proves **$124\times\text{–}150\times$ α-DAG `VHComp` redundancy** (`550,308 -> 3,676` on `ikj`, `443,899 -> 3,570` on `jki`, with zero upstream GHC heap sharing), cuts RSS ~2× and heap `VHComp`s by `31%–37%` with byte-identical normal forms, and isolates why `hcomp` (`0 / 641,569`) and `transGlue` (`0 / 2,618`) miss completely under lazy nominal `StableName` + `Gen n` keys.
+
+### Audits, Proofs & Source Code
+- **[`HORSESHIT.md`](HORSESHIT.md)**: Unvarnished self-audit separating what is proved and measured today from what still smells or remains open after Wave 2.
+- **[`reviews/`](reviews/)**: Archived cross-family design surveys, blind framing critiques, and adversarial Lean & statistical-mechanics audits (`01`–`06`).
+- **[`lean/Alchemy/Conservation.lean`](lean/Alchemy/Conservation.lean)**: Standalone 2,543-line Lean 4.36.0 development (`0 sorry`, `0 axiom`, no Mathlib) proving:
+  - elementary `StepA` / `ReductionTrace` cut-decay bounds and external-head graph-cut losses (`ruleA_primary_decay`),
+  - raw `fig7SpliceHead_sound`, signed literal/link/gate conservation (`fig7_conservation`), two-sided $\eta$-absorption (`fig7_eta_left_noop`, `fig7_eta_right_noop`), executable `checkDanosRegnier` separating Figure 7 proof nets from cyclic proof structures, and the `Fig7Chain` water-lock bound (`fig7_water_lock_bound`),
+  - standalone geometric Figure 7 hydrolysis (`GeometricCut` / `fig7Hydrolyze` **without** forward-replay guards), the two-sided `fig7Hydrolyze_iff_splice` bijection, `aggregate_detailed_balance`, Wegscheider cycle balance (`closed_cycle_rates`), and the `two_water_example` obstruction to constant unequal rates (`no_constant_rates_for_changed_events`),
+  - explicit `PortArena` / `WireTable` local rewrites (`ANNI`, `ERAS`, `VOID`, `COMM`) preserving fixed-point-free port involutions and 4-species cell+bath mass (`concrete_step_conservation`).
+- **`src/`** (zero-dependency Rust crate `alchemy`, 27 unit & integration tests):
+  - [`src/mll.rs`](src/mll.rs): $\mathrm{MLL}^-$ and $\mathrm{MLL}_{\mathrm{MIX}}$ proof-nets, Danos–Regnier switching verifier, canonicalization modulo sequent exchange, Rule A, Rule B (Figure 7), and root $\otimes$-cleavage.
+  - [`src/inet.rs`](src/inet.rs): Packed `Port(u32)` arena (`CON_0`, `CON_1`, `DUP`, `ERA`), transactional finite-bath reduction, canonical package isomorphism, guarded genetic codes, and $(8m+5)$-cell replicators.
+  - [`src/flask.rs`](src/flask.rs): Mass-action `CombinatorFlask` and `MllVessel`, perturbation tests, and baseline package enumerator.
+  - [`src/raf.rs`](src/raf.rs): Ordered principal-tree 1–5 cell enumerator (`167,682` species), colour-domain shape sweeper, Hordijk–Steel `maxRAF`/`irrRAF` analyser, integer perceptron Lyapunov ranker, $\gamma_2$ constructor studies, and certified-absorption unseeded soup runner.
+  - [`src/thermo.rs`](src/thermo.rs): Occurrence-labeled and bulk ($N = 10^6$) reversible Figure 7 CTMCs plus `WholeSoupNet` asynchronous reversible port-graph CTMC (`ANNI/COANNI`, `COMM/UNCOMM`, `ERAS/COERAS`, `VOID/COVOID`, `APP/UNAPP`, `CLEAVE/UNCLEAVE`) with activated-monomer chemostatting.
+  - [`src/mell.rs`](src/mell.rs): Closed-box rank-1 polymorphic `MELL` proof-net validator (bottom-up sequent search + box-scoping), first-order polarity-aware unifier with occurs check, 9-kind metered local cut-elimination (`Copier`/`Eraser` frontier waves), and `{H, K, I, !H, !K}` metabolic reactor.
+  - [`src/cubical.rs`](src/cubical.rs): Free De Morgan interval ROBDDs (`DimArena`), downward-closed ternary cofibration TDDs (`CofArena`), and support-projected Kan evaluation (`CubicalEngine`).
 - **[`START.md`](START.md)**, **[`TERMINAL.md`](TERMINAL.md)**, and **[`sources/`](sources/)**: Starting problem statement and forum/mailing-list archive from [nextember](https://github.com/emberian/nextember).
 
 ---
@@ -26,40 +40,32 @@ Fontana and Buss's AlChemy (1994) was a flask of untyped $\lambda$-terms: two co
 ## Running It
 
 ```bash
-# Verify standalone Lean 4 conservation theorems:
+# Verify standalone Lean 4.36.0 proofs (0 sorry, 0 axioms):
 lean lean/Alchemy/Conservation.lean
 
-# Run unit & integration tests:
-cargo test
+# Run all 27 unit & integration tests (release mode recommended for trajectories):
+cargo test --release
 
-# Subcommands:
-cargo run -- fig7             # Fontana's Figure 7 reaction, Rule A extinction & Rule B water-lock
-cargo run -- replicator       # 29-cell replicator period 2 R + E -> 3 R + 2 E -> 2 R + E
-cargo run -- genetic          # Polarity-strict 4-species {P_copy, D_1, !P_copy, !D_1} & repair
-cargo run -- enumerate        # Canonical reduced 1-root package census (1..=3 cells)
-cargo run -- --release phase 200000  # Mass-action survival bifurcation across m = 2..6
-cargo run -- cubical          # 4D cube face-walk memoisation & signed Brunerie β₃ = -2
+# Core subcommands:
+cargo run --release -- fig7              # Fontana's Figure 7 reaction, Rule A extinction & Rule B water-lock
+cargo run --release -- mell              # Closed-box rank-1 MELL {H, K, I, !H, !K} 6-fuel period & 10k run
+cargo run --release -- thermo help       # Reversible Figure 7 & WholeSoupNet CTMC experiments (fig7|bulk|balance|tar|drive|scale)
+cargo run --release -- raf census        # 1..=5 cell species census (also: small | food | core5 | diagonal | gamma2 | soups)
+cargo run --release -- replicator        # 29-cell replicator period 2 R + E -> 3 R + 2 E -> 2 R + E
+cargo run --release -- genetic           # Polarity-strict 4-species {P_copy, D_1, !P_copy, !D_1} & repair
+cargo run --release -- phase 200000      # Irreversible mass-action survival bifurcation across m = 2..6
+cargo run --release -- cubical           # 4D cube face-walk memoisation & signed Ljungström–Mörtberg β₃ = -2
 ```
 
 ---
 
 ## Relation to Sister Repositories & Next Directions
 
-`alchemy` shares mathematical joints and concrete engineering seams with four sister repositories:
-
 1. **[`obend`](https://github.com/emberian/obend) (*Objective Bend*)**
-   - *Interaction-combinator arena & silicon fabric:* `Obend/Hardware/Hvm/{Inet,Net,Model,Lower}.lean` and `HvmStrongConfluence.lean` mechanize port-graph simulation (`inetOfHvm_sound`) and strong confluence for `{ERA, CON, DUP}`, alongside `SiliconElabFabric` / `ExprCAM` hardware lowering (directly addressing `START.md` Find 21 on graph-reduction hardware without a program counter). `alchemy`'s `src/inet.rs` adds the 4-component finite monomer bath and root `⊗`-cleavage; porting `Inet.lean`'s port-graph representation into `lean/Alchemy/` will upgrade `Conservation.lean` from 4-vector accounting to full arena refinement.
-   - *Cubical face classifiers:* `Obend/Core/Cubical2LTT.lean` proves downward-closed subcomplex laws and 2-word `FaceIdeal4Exec` (`(UInt64, UInt32)`) bitmask operations on `{0, 1, *}^4`. `alchemy`'s `CofArena` (`src/cubical.rs`) generalizes `FaceIdeal4` to arbitrary dimension depth $d$ via canonical ternary decision diagrams (and can inline `FaceIdeal4Exec` as an unboxed fast path for $d \le 4$).
-
+   - *Cubical DAG representation:* [`notes/07`](notes/07-cubicaltt-fibcontr-experiment.md) proved empirically on `mortberg/cubicaltt` why sharing cannot be bolted onto lazy nominal `StableName` + `Gen n` closures (`0` hits on `hcomp`/`transGlue` despite $150\times$ α-DAG redundancy in the normal form). `obend`'s `Cubical2LTT.lean` (`FaceIdeal4Exec`) and `src/cubical.rs`'s de Bruijn ROBDD/TDD DAGs point directly to the required architecture: strict α-canonical value interning with de Bruijn dimension levels for full `.ctt` (`Glue` / `transGlue` / `PathP`).
+   - *Silicon interaction-net fabric:* `Obend/Hardware/Hvm/{Inet,Model,Lower}.lean` + `lean/Alchemy/Conservation.lean`'s `PortArena` together model finite-bath local port rewiring without a program counter (`START.md` Find 21).
 2. **[`minidregg`](https://github.com/emberian/minidregg) (*Mini*) & [`dregg`](https://github.com/emberian/dregg) (*Dragon's Egg* / `breadstuffs`)**
-   - *Physical conservation as deterministic grain gas & storage deposits:* In `minidregg` (`grain-runtime`) and `dregg` (`dregg-turn`), sandboxed turns require witnessed compute and memory bounds. In a conserved-bath combinator arena, peak live memory cannot exceed `initial_mass` even mid-reduction, while `COMM` working capital is borrowed from and `ANNI`/`VOID` refunds are returned to an explicit capability-held `Bath` vector.
-   - *Capability membranes ("The Barrier of Objects"):* In `cmd_soup`'s seeded 7-species run (`R29, E, I, K, Δ, !Δ, D1`), bare 1-cell erasers $\epsilon$ under Lafont's `ERAS` rule digest unguarded operators down to `1 x E`. Testing whether capability-bounded vesicles (`dregg` cells exchanging only $\gamma_1$-guarded or typed packages) or modified erasure rules support *de novo* emergence is an open experiment.
-   - *Checked normalisation receipts:* Exporting linear-size DAG evaluation witnesses from `CubicalEngine` fits `minidregg`'s neutral `CandidateComputation` contract (verify the shared DAG trace without trusting the normaliser or re-expanding a tree).
-
+   - *Conserved structural baths + fuel tokens as capability gas:* `src/mell.rs` separates conserved 9-kind structural graph memory from dissipative fuel `F -> W` spent strictly at `Box ⋈ Contract` (`B/c`), matching `minidregg` / `dregg`'s separation between bounded storage deposits and per-turn compute gas.
+   - *Spatial vesicles:* `notes/04` showed that well-mixed unseeded 1–5 cell flasks freeze into absorbing states across all 80 runs; coupling compartments with selective capability membranes (`dregg` cells) is the natural setting to test spatial selection over `WholeSoupNet`.
 3. **[`stella`](https://github.com/emberian/stella) (*Stellar Resolution / Transcendental Syntax*)**
-   - Girard's stellar resolution represents multiplicative–exponential nets as constellations of polarised rays interacting by first-order unification (`START.md` Find 8). Connecting `stella`'s polarised first-order ray unifier ($O(n)$ Paterson–Wegman DAG unification) to `alchemy`'s `CombinatorFlask` supplies the missing rank-1 polymorphic $\mathrm{MELL}$ collision guard (`!a ⊸ (a ⊗ a ⊗ !a ⊗ !a)`), blocking nonsensical untyped erasures while keeping collision admission linear-time.
-
-### Immediate Open Directions
-- **Full `.ctt` / `Glue` / `transGlue` front-end on `CubicalEngine`:** Load `brunerie3.ctt` directly and run `fibContrHopfThree(test0To4)` across all six axis orders `ijk..kji` to measure exact `(box, DimSub, projected_Cof)` sharing vs. `transGlue` misses on the unmodified 2016 bottleneck.
-- **Multi-vesicle spatial flasks & rank-1 MELL port unification:** Test *de novo* emergence of autocatalytic cycles from random 1–5 cell soups inside coupled compartments (`rayon` across 1,024 vesicles) and under rank-1 MELL port-scheme unification.
-- **Lean port-graph refinement & linear-time Danos–Regnier:** Upgrade `Conservation.lean` to prove port-graph refinement over `Port(u32)` arenas, and replace $2^{\#\parr}$ switching enumeration in `src/mll.rs` with Guerrini / Murawski–Ong linear-time contractibility.
+   - `src/mell.rs` implements polarized rank-1 unification and local `Copier`/`Eraser` waves for closed-box `MELL`; extending to Girard's stellar ray constellations (`stella`) generalizes closed promotion boxes to open multi-door exponential nets via Paterson–Wegman DAG unification.
