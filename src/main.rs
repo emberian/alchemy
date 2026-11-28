@@ -646,6 +646,104 @@ fn mell_invalid_inputs() {
     println!("Admission   open promotion and recursive monotype rejected");
 }
 
+fn cmd_mell_thermo() {
+    use alchemy::mell_thermo::{self as mt, MellThermoReactor, NAMES};
+
+    let species = metabolic_species();
+    let channels = mt::discover_channels(&species);
+    println!("=== Reversible closed-box MELL CTMC ===");
+    println!(
+        "{} reversible channels (op arg -> products | m F | net Δb | peak):",
+        channels.len()
+    );
+    for c in &channels {
+        println!(
+            "  {} {} -> {:?}   m={}  Δb={:?}  peak={:?}",
+            NAMES[c.op],
+            NAMES[c.arg],
+            c.products.iter().map(|&p| NAMES[p]).collect::<Vec<_>>(),
+            c.fuel,
+            c.net_draw,
+            c.peak
+        );
+    }
+
+    // Closed-box six-fuel period still runs, now reversibly.
+    let mut r = MellThermoReactor::new(
+        [1, 1, 1, 1, 1],
+        MellBath {
+            structural: [32; 9],
+            fuel: 6,
+            waste: 0,
+        },
+        32.0,
+        0.25,
+        0.0,
+        false,
+    );
+    let mut rng = alchemy::flask::SplitMix64::new(0x4d45_4c4c);
+    let mut t = 0.0;
+    for _ in 0..200_000 {
+        match r.step(&mut rng) {
+            Some(dt) => t += dt,
+            None => break,
+        }
+    }
+    println!(
+        "Closed box (F+W=6) after t={t:.3}: counts={:?} F={} W={} J_F={:+.4}",
+        r.counts,
+        r.fuel,
+        r.waste,
+        r.fuel_consumed() as f64 / t
+    );
+
+    // Driven chemostat snapshot at Δμ = 1.
+    let row = mt::sweep_run(
+        [8, 8, 8, 8, 8],
+        MellBath {
+            structural: [64; 9],
+            fuel: 0,
+            waste: 0,
+        },
+        64.0,
+        0.25,
+        1.0,
+        20_000,
+        200_000,
+        0x7e4d_1000,
+    );
+    println!(
+        "Chemostat Δμ=1: means={:?} J_F={:+.4} Σ̇={:.4}",
+        row.means, row.fuel_current, row.sigma
+    );
+
+    // H-nucleation contrast.
+    let bath = MellBath {
+        structural: [256; 9],
+        fuel: 0,
+        waste: 0,
+    };
+    let mut r = MellThermoReactor::new([0, 8, 8, 8, 8], bath, 64.0, 0.25, 1.0, true);
+    let mut rng = alchemy::flask::SplitMix64::new(0x7e4d_2001);
+    let mut hit = None;
+    for jump in 0..2_000_000u64 {
+        if r.step(&mut rng).is_none() {
+            break;
+        }
+        if r.counts[mt::H] > 0 {
+            hit = Some(jump);
+            break;
+        }
+    }
+    println!(
+        "H knockout under chemostat: {}",
+        hit.map_or("no nucleation".into(), |j| format!(
+            "2K + 2!K + 3W nucleated H at jump {j} (n_H={})",
+            r.counts[mt::H]
+        ))
+    );
+}
+
 fn cmd_mell(attempts: u64) {
     mell_channels();
     mell_period();
@@ -703,6 +801,7 @@ fn main() {
                 std::process::exit(2);
             }
         }
+        Some("mell-thermo") => cmd_mell_thermo(),
         Some("mell") => {
             let n = args.get(2).map_or(10_000, |s| {
                 s.parse().expect("mell expects a collision count")
@@ -743,6 +842,31 @@ mod tests {
     use super::*;
     use alchemy::inet::{AbortReason, CellKind, Port, ScratchArena, ScratchBuilder};
     use alchemy::mll::{DrError, Formula};
+
+    #[test]
+    fn mell_thermo_channel_table() {
+        use alchemy::mell_thermo as mt;
+        let species = metabolic_species();
+        let channels = mt::discover_channels(&species);
+        assert_eq!(channels.len(), 9);
+        let key = |c: &mt::ThermoChannel| (c.op, c.arg);
+        let find = |op, arg| channels.iter().find(|c| key(c) == (op, arg)).unwrap();
+        assert_eq!(find(mt::H, mt::BH).products, [mt::H, mt::H, mt::BH, mt::BH]);
+        assert_eq!(find(mt::H, mt::BK).products, [mt::K, mt::K, mt::BK, mt::BK]);
+        assert_eq!(find(mt::K, mt::BH).products, [mt::I]);
+        assert_eq!(find(mt::K, mt::BK).products, [mt::I]);
+        for x in [mt::H, mt::K, mt::I, mt::BH, mt::BK] {
+            assert_eq!(find(mt::I, x).products, [x]);
+            assert_eq!(find(mt::I, x).fuel, 0);
+        }
+        assert_eq!(find(mt::H, mt::BH).fuel, 3);
+        assert_eq!(find(mt::H, mt::BK).fuel, 3);
+        let mass: i64 = find(mt::H, mt::BH).net_draw.iter().sum();
+        let expect: i64 = (species[mt::H].mass().iter().sum::<u64>()
+            + species[mt::BH].mass().iter().sum::<u64>()) as i64;
+        assert_eq!(mass, expect);
+        assert!(find(mt::K, mt::BH).net_draw.iter().all(|&d| d <= 0));
+    }
 
     #[test]
     fn mell_all_channels_and_balanced_period() {
