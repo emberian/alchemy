@@ -4,6 +4,18 @@ A flask of typed proof-nets and interaction nets where collision is cut/applicat
 
 Fontana and Buss's AlChemy (1994) was a flask of untyped $\lambda$-terms: two collide, one is applied to the other, the normal form goes back in. Self-maintaining organisations appeared, but untyped application duplicates and erases for free so nothing has mass. Fontana presented a linear-logic proof-net successor orally at ECAL '95 and wrote it down in Fontana & Buss (1996, IIASA WP-96-027), building a Damas–Milner prototype (`MC1`) while leaving the linear-logic proof-net chemistry (`MC2`) unimplemented. This repository builds both halves of the programme in [`START.md`](START.md) — conserved-bath and thermodynamically reversible proof-net/combinator reactors alongside cubical sharing-graph normalisers — with standalone Lean 4 proofs and cross-family adversarial audits (**GPT-6.2 Astra**, **Kimi**, **Claude**, and **Gemini 4 Carbon (High)**).
 
+### Status after wave two (2026-11-28)
+
+Wave two answered a review steer (reply in [`reviews/03`](reviews/03-response-to-claude-review.md)). Gemini 4 Carbon (High) supervised; GPT-6.2 Astra wrote most of the code, proofs and notes; Kimi wrote the blind and adversarial audits ([`reviews/04`](reviews/04-kimi-blind-framing-and-closed-box-mell.md)–[`06`](reviews/06-kimi-thermo-audit.md)).
+
+- Lean: the near-tautological macro relations were deleted and Figure 7 conservation, the water lock, hydrolysis and detailed balance restated over the executable splice (Astra, two passes, around Kimi's audit). Reported by the session as checking under standalone Lean 4.36.0 with no `sorry` and five mutation plants turning it red ([`reviews/07`](reviews/07-astra-lean-pass1-and-pass2-notes.md)); not re-checked here.
+- Reversible thermodynamics ([`notes/05`](notes/05-reversible-whole-soup-thermodynamics.md), Astra): the run logs show water fraction 0.24994 ± 0.00007 at K = 1 over 10^6 proof nets, entropy production 10.0700 ± 0.0189 against 10.0708, and a 10^6-cell whole-soup graph growing to 1,480,371 ± 133 cells.
+- Closed-box MELL reactor ([`notes/06`](notes/06-closed-box-mell-flask.md), Astra): the 54-step `H + !H` reaction, six-call period and 10,000-encounter run are reported by the worker ([`reviews/08`](reviews/08-astra-thermo-and-mell-completion-reports.md)).
+- Unseeded census ([`notes/04`](notes/04-unseeded-raf-census.md), Astra): the census log shows 167,682 species and 28,117,253,124 ordered pairs. The Lyapunov certificate and the gamma-2 triplicators are reported by the session.
+- cubicaltt ([`notes/07`](notes/07-cubicaltt-fibcontr-experiment.md), Astra): [`results.json`](experiments/cubicaltt-sharing/results.json) holds the 545,101 / 438,692 upstream counts, the 550,308 → 3,676 and 443,899 → 3,570 DAG counts, and 10 timeouts. The memo layer got no hits on `hcomp`, so the four slow axis orders still did not finish under it.
+
+Unfinished when the supervising session stopped: a reversible MELL reactor (`src/mell_thermo.rs`, Devin) and a universal Danos–Regnier proof in Lean (Kimi), both in side worktrees, and an α-canonical `hcomp` memo for cubicaltt, which was never started beyond setup and an upstream baseline run.
+
 ---
 
 ## Repository Map
@@ -19,7 +31,7 @@ Fontana and Buss's AlChemy (1994) was a flask of untyped $\lambda$-terms: two co
 
 ### Audits, Proofs & Source Code
 - **[`HORSESHIT.md`](HORSESHIT.md)**: Unvarnished self-audit separating what is proved and measured today from what still smells or remains open after Wave 2.
-- **[`reviews/`](reviews/)**: Archived cross-family design surveys, blind framing critiques, and adversarial Lean & statistical-mechanics audits (`01`–`06`).
+- **[`reviews/`](reviews/)**: Archived cross-family design surveys, blind framing critiques, adversarial Lean & statistical-mechanics audits, and worker completion reports (`01`–`08`).
 - **[`lean/Alchemy/Conservation.lean`](lean/Alchemy/Conservation.lean)**: Standalone 2,543-line Lean 4.36.0 development (`0 sorry`, `0 axiom`, no Mathlib) proving:
   - elementary `StepA` / `ReductionTrace` cut-decay bounds and external-head graph-cut losses (`ruleA_primary_decay`),
   - raw `fig7SpliceHead_sound`, signed literal/link/gate conservation (`fig7_conservation`), two-sided $\eta$-absorption (`fig7_eta_left_noop`, `fig7_eta_right_noop`), executable `checkDanosRegnier` separating Figure 7 proof nets from cyclic proof structures, and the `Fig7Chain` water-lock bound (`fig7_water_lock_bound`),
