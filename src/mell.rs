@@ -2,7 +2,7 @@
 //! cleavage live at the flask boundary. The reducer uses typed, linear ports.
 
 use crate::inet::Port;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum MellFormula {
@@ -134,8 +134,8 @@ pub enum MellError {
     Capacity,
 }
 
-// A normal one-root port graph is an ordered premise tree with paired axiom
-// leaves. Each occurrence of Ax is one end of the same two-conclusion link.
+/// A normal one-root port graph is an ordered premise tree with paired axiom
+/// leaves. Two occurrences of the same axiom ID denote its two conclusions.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum MellNet {
     Ax(u32, F),
@@ -545,6 +545,16 @@ struct Types {
 }
 
 impl Types {
+    fn multiplicative(&mut self, kind: MellKind, left: Ty, right: Ty) -> Ty {
+        let a = self.formulas[left].clone();
+        let b = self.formulas[right].clone();
+        self.intern(match kind {
+            Tensor => F::tensor(a, b),
+            Par => F::par(a, b),
+            _ => unreachable!(),
+        })
+    }
+
     fn intern(&mut self, f: F) -> Ty {
         if let Some(&id) = self.ids.get(&f) {
             return id;
@@ -570,6 +580,8 @@ fn port(node: usize, slot: usize) -> Port {
     Port::new(node as u32, slot as u8)
 }
 
+/// Transaction-local port graph. Logical cells use fixed-size type IDs and
+/// packed ports. Each physical axiom has two output ports.
 #[derive(Default)]
 pub struct MellArena {
     cells: Vec<Option<Cell>>,
@@ -619,6 +631,13 @@ impl MellArena {
             self.cell(b.node()).kind.output(b.slot()),
             "wire direction"
         );
+        for p in [a, b] {
+            let old = self.cell(p.node()).peers[p.slot()];
+            assert!(
+                old == Port::NONE || self.cells[old.node()].is_none(),
+                "reused live wire"
+            );
+        }
         self.cells[a.node()].as_mut().unwrap().peers[a.slot()] = b;
         self.cells[b.node()].as_mut().unwrap().peers[b.slot()] = a;
     }
@@ -699,13 +718,7 @@ impl MellArena {
                     assert_eq!(left, right);
                     left
                 } else {
-                    let a = self.types.formulas[left].clone();
-                    let b = self.types.formulas[right].clone();
-                    self.types.intern(if matches!(net, N::Tensor(..)) {
-                        F::tensor(a, b)
-                    } else {
-                        F::par(a, b)
-                    })
+                    self.types.multiplicative(net.kind(), left, right)
                 };
                 self.gate(net.kind(), ty, &[p, q])
             }
@@ -839,24 +852,53 @@ impl MellArena {
         })
     }
 
-    /// Test the packaging condition with the root tensor removed.
-    fn separates(&self, tensor: usize) -> bool {
-        let [_, left, right] = self.cell(tensor).peers;
-        let mut seen = std::collections::HashSet::from([tensor]);
-        let mut stack = vec![left.node()];
-        while let Some(id) = stack.pop() {
-            if id == right.node() {
-                return false;
+    // Compute the cleavage guard once on the normal graph. Removing a bridge
+    // cannot break a cycle elsewhere, so these guards survive recursive cleavage.
+    fn bridges(&self, root: Port) -> HashSet<Port> {
+        fn visit(
+            net: &MellArena,
+            id: usize,
+            incoming: Port,
+            order: &mut [usize],
+            clock: &mut usize,
+            bridges: &mut HashSet<Port>,
+        ) -> usize {
+            *clock += 1;
+            let discovery = *clock;
+            order[id] = discovery;
+            let mut low = discovery;
+            let cell = net.cell(id);
+            for slot in 0..cell.kind.ports() {
+                let p = port(id, slot);
+                if p == incoming {
+                    continue;
+                }
+                let q = cell.peers[slot];
+                if order[q.node()] == 0 {
+                    let child_low = visit(net, q.node(), q, order, clock, bridges);
+                    if child_low > discovery {
+                        bridges.extend([p, q]);
+                    }
+                    low = low.min(child_low);
+                } else {
+                    low = low.min(order[q.node()]);
+                }
             }
-            if seen.insert(id) {
-                let g = self.cell(id);
-                stack.extend(g.peers[..g.kind.ports()].iter().map(|p| p.node()));
-            }
+            low
         }
-        true
+        let mut bridges = HashSet::new();
+        visit(
+            self,
+            root.node(),
+            Port::NONE,
+            &mut vec![0; self.cells.len()],
+            &mut 0,
+            &mut bridges,
+        );
+        bridges
     }
 
-    fn read(&self, p: Port, seen: &mut std::collections::HashSet<Port>) -> N {
+    fn read(&self, p: Port, seen: &mut HashSet<Port>) -> N {
         assert!(seen.insert(p), "overlapping proof conclusions");
         let g = self.cell(p.node());
         let child = |i: usize, seen: &mut _| Box::new(self.read(g.peers[i], seen));
@@ -878,13 +920,19 @@ impl MellArena {
     }
 
     fn products(&mut self, cap: Port, ledger: &mut Ledger) -> Result<Vec<MellSpecies>, MellError> {
+        let root = self.cell(cap.node()).peers[0];
+        let bridges = if self.cell(root.node()).kind == Tensor {
+            self.bridges(cap)
+        } else {
+            HashSet::new()
+        };
         let mut roots = vec![cap];
         let mut products = Vec::new();
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         while let Some(cap) = roots.pop() {
             let p = self.cell(cap.node()).peers[0];
             let g = self.cell(p.node());
-            if g.kind == Tensor && self.separates(p.node()) {
+            if g.kind == Tensor && bridges.contains(&port(p.node(), 1)) {
                 self.step(ledger, Rule::Cleave, |net| {
                     net.remove(p.node());
                     net.remove(cap.node());
@@ -939,11 +987,14 @@ impl MellArena {
 
         let mut ledger = Ledger::new(*bath, net.live);
         let result = net.types.intern(subst.apply(cod));
+        let context_type = net
+            .types
+            .multiplicative(Tensor, net.ty(argument), result ^ 1);
         let cap = net.alloc(Cap, [result; 3]);
         net.step(&mut ledger, Rule::Call, |net| {
             let [value, negative] = net.ax(result);
             net.link(cap, value);
-            let context = net.gate(Tensor, net.ty(operator) ^ 1, &[argument, negative]);
+            let context = net.gate(Tensor, context_type, &[argument, negative]);
             net.cut(operator, context);
         })?;
         while !net.cuts.is_empty() || !net.agents.is_empty() {

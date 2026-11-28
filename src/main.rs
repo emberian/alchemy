@@ -1,6 +1,7 @@
 //! CLI entry point and integration test suite for `alchemy`.
 //!
 //! Subcommands:
+//! - `cargo run -- mell [N]`  : Run the closed-box MELL cycle and N random encounters.
 //! - `cargo run -- fig7`       : Verify Fontana's Figure 7 reaction & water-lock dynamics.
 //! - `cargo run -- replicator` : Replay the 29-cell conserved-bath replicator cycle (`2 R + E`).
 //! - `cargo run -- genetic`    : Verify Lafont's `!π + D_n` genetic cycle & self-repair.
@@ -12,10 +13,11 @@
 //! - `cargo run -- cubical`    : Run sharing-graph cubical normaliser & signed Brunerie `β₃`.
 
 use alchemy::cubical::{CofId, CubicalEngine, CubicalType, DimId, Wall};
-use alchemy::flask::{
-    CombinatorFlask, MllMode, MllVessel, enumerate_reduced_packages,
-};
+use alchemy::flask::{CombinatorFlask, MllMode, MllVessel, enumerate_reduced_packages};
 use alchemy::inet::{Bath, Package, ReduceConfig};
+use alchemy::mell::{
+    MellArena, MellBath, MellError, MellKind, MellSpecies, Rule, metabolic_species,
+};
 use alchemy::mll::{ProofNet, fontana_figure7_fixtures, react_fontana_fig7, react_orthodox_cut};
 
 fn cmd_fig7() {
@@ -29,8 +31,16 @@ fn cmd_fig7() {
     let rule_b = react_fontana_fig7(&pi1, 1, &pi2, 0).expect("Rule B cut on β/β⊥");
 
     println!("=== Fontana & Buss (1996) Figure 7 Verification ===");
-    println!("Π₁ conclusions: {:?} (size={})", pi1.conclusions, pi1.structural_size());
-    println!("Π₂ conclusions: {:?} (size={})", pi2.conclusions, pi2.structural_size());
+    println!(
+        "Π₁ conclusions: {:?} (size={})",
+        pi1.conclusions,
+        pi1.structural_size()
+    );
+    println!(
+        "Π₂ conclusions: {:?} (size={})",
+        pi2.conclusions,
+        pi2.structural_size()
+    );
     println!(
         "Rule A (orthodox cut): {} product, conclusions={:?}, size={} (ΔS = -{})",
         rule_a.products.len(),
@@ -99,14 +109,22 @@ fn cmd_replicator() {
     };
 
     println!("=== 29-Cell Conserved-Bath Replicator Cycle (2 R + E) ===");
-    println!("R cells = {}, E cells = {}", r.cell_counts(), e.cell_counts());
+    println!(
+        "R cells = {}, E cells = {}",
+        r.cell_counts(),
+        e.cell_counts()
+    );
 
     // Exact 3-step period in minimal bath [22, 9, 12, 13] (or schedule-universal [39, 21, 47, 29]):
     let init_bath = Bath::new(39, 21, 47, 29);
     let mut flask = CombinatorFlask::new(init_bath, cfg, 1);
     let sp_r = flask.seed(r.clone(), 2, Some("R"));
     let sp_e = flask.seed(e.clone(), 1, Some("E"));
-    println!("Start: bath={}, census={:?}", flask.bath, flask.live_census());
+    println!(
+        "Start: bath={}, census={:?}",
+        flask.bath,
+        flask.live_census()
+    );
 
     // 1. Collide R (slot 0) + R (slot 1) -> 3 R + E
     let out1 = flask.collide_slots(0, 1).expect("R + R must commit");
@@ -123,8 +141,14 @@ fn cmd_replicator() {
     // 2. Collide one R with one E -> E
     let idx_r = flask.molecules.iter().position(|&s| s == sp_r).unwrap();
     let idx_e = flask.molecules.iter().position(|&s| s == sp_e).unwrap();
-    flask.collide_slots(idx_r, idx_e).expect("R + E must commit");
-    println!("After R + E -> E: bath={}, census={:?}", flask.bath, flask.live_census());
+    flask
+        .collide_slots(idx_r, idx_e)
+        .expect("R + E must commit");
+    println!(
+        "After R + E -> E: bath={}, census={:?}",
+        flask.bath,
+        flask.live_census()
+    );
 
     // 3. Collide E + E -> E
     let e_positions: Vec<usize> = flask
@@ -136,7 +160,11 @@ fn cmd_replicator() {
     flask
         .collide_slots(e_positions[0], e_positions[1])
         .expect("E + E must commit");
-    println!("After E + E -> E: bath={}, census={:?}", flask.bath, flask.live_census());
+    println!(
+        "After E + E -> E: bath={}, census={:?}",
+        flask.bath,
+        flask.live_census()
+    );
     assert_eq!(flask.bath, init_bath);
     assert_eq!(flask.species[sp_r.0 as usize].live_count, 2);
     assert_eq!(flask.species[sp_e.0 as usize].live_count, 1);
@@ -167,7 +195,8 @@ fn cmd_genetic() {
     let sp_cp = flask.seed(code_p, 8, Some("!P_copy"));
     let sp_cd = flask.seed(code_d, 8, Some("!D_1"));
 
-    let org = flask.analyze_organisation(&[sp_p, sp_d, sp_cp, sp_cd], Bath::new(200, 200, 200, 200));
+    let org =
+        flask.analyze_organisation(&[sp_p, sp_d, sp_cp, sp_cd], Bath::new(200, 200, 200, 200));
     println!("=== Polarity-Strict 4-Species Polymerase-Ribosome-Genome Organisation ===");
     println!(
         "closed={}, self_maintaining={}, leaked={:?}, unproduced={:?}",
@@ -180,7 +209,10 @@ fn cmd_genetic() {
 
     // Perturbation test: dissolve 100% of live P_copy into the bath and run 50 collisions!
     let dissolved = flask.dissolve_species_to_bath(sp_p);
-    println!("Dissolved all {} copies of P_copy into bath; running 50 collisions...", dissolved);
+    println!(
+        "Dissolved all {} copies of P_copy into bath; running 50 collisions...",
+        dissolved
+    );
     flask.run(50);
     println!(
         "Post-repair census: P_copy={} (synthesized={}), D_1={}, !P_copy={}, !D_1={}, bath={}",
@@ -236,7 +268,11 @@ fn cmd_soup(n_collisions: u64) {
         flask.aborts_unreduced,
         flask.total_cleavages
     );
-    println!("bath={} (total_mass={})", flask.bath, flask.current_total_mass());
+    println!(
+        "bath={} (total_mass={})",
+        flask.bath,
+        flask.current_total_mass()
+    );
     println!(
         "live molecules={}, distinct species discovered={}, R29 count={}",
         flask.molecules.len(),
@@ -380,7 +416,10 @@ fn cmd_cubical() {
         "4D cube vertex chains walked: {} (2^4 * 4!) -> unique corner answers: 16",
         total_vertex_walks
     );
-    println!("Signed Brunerie term β₃ = ξ(η₃ ∘ ℓ) normalised to: {}", beta3);
+    println!(
+        "Signed Brunerie term β₃ = ξ(η₃ ∘ ℓ) normalised to: {}",
+        beta3
+    );
     println!(
         "DAG Arena sizes: DimBDD={}, CofTDD={}, ValDAG={}",
         eng.dims.node_count(),
@@ -388,6 +427,270 @@ fn cmd_cubical() {
         eng.value_count()
     );
     println!("Engine telemetry: {:?}", eng.stats);
+}
+
+const MELL_NAMES: [&str; 5] = ["H", "K", "I", "!H", "!K"];
+const H: usize = 0;
+const K: usize = 1;
+const I: usize = 2;
+const BH: usize = 3;
+const BK: usize = 4;
+
+struct MellSoup {
+    species: [MellSpecies; 5],
+    counts: [usize; 5],
+    bath: MellBath,
+}
+
+impl MellSoup {
+    fn new(copies: usize, fuel: u64) -> Self {
+        Self {
+            species: metabolic_species(),
+            counts: [copies; 5],
+            bath: MellBath {
+                structural: [256; 9],
+                fuel,
+                waste: 0,
+            },
+        }
+    }
+
+    fn inventory(&self) -> [u64; 9] {
+        let mut mass = self.bath.structural;
+        for (s, n) in self.species.iter().zip(self.counts) {
+            for (total, m) in mass.iter_mut().zip(s.mass()) {
+                *total += m * n as u64;
+            }
+        }
+        mass
+    }
+
+    fn collide(&mut self, op: usize, arg: usize) -> Result<(), MellError> {
+        assert!(self.counts[op] > 0 && self.counts[arg] > usize::from(op == arg));
+        let reaction = MellArena::collide(&self.species[op], &self.species[arg], &mut self.bath)?;
+        self.counts[op] -= 1;
+        self.counts[arg] -= 1;
+        for product in reaction.products {
+            let id = self
+                .species
+                .iter()
+                .position(|s| *s == product)
+                .expect("five-species closure");
+            self.counts[id] += 1;
+        }
+        Ok(())
+    }
+
+    fn species_at(&self, mut slot: usize) -> usize {
+        for (i, n) in self.counts.iter().enumerate() {
+            if slot < *n {
+                return i;
+            }
+            slot -= n;
+        }
+        unreachable!("molecule slot outside flask")
+    }
+
+    fn dissolve(&mut self, species: usize, leave: usize) {
+        let mass = self.inventory();
+        let removed = self.counts[species] - leave;
+        for (free, m) in self
+            .bath
+            .structural
+            .iter_mut()
+            .zip(self.species[species].mass())
+        {
+            *free += removed as u64 * m;
+        }
+        self.counts[species] = leave;
+        assert_eq!(self.inventory(), mass);
+    }
+}
+
+fn mell_channels() {
+    let soup = MellSoup::new(2, 6);
+    for op in 0..5 {
+        for arg in 0..5 {
+            let mut bath = soup.bath;
+            let result = MellArena::collide(&soup.species[op], &soup.species[arg], &mut bath);
+            let expected = match (op, arg) {
+                (H, BH) => vec![H, H, BH, BH],
+                (H, BK) => vec![K, K, BK, BK],
+                (K, BH | BK) => vec![I],
+                (I, x) => vec![x],
+                _ => vec![],
+            };
+            if expected.is_empty() {
+                let reason = if op == BH || op == BK {
+                    MellError::NotArrow
+                } else {
+                    MellError::TypeMismatch
+                };
+                assert_eq!(result.unwrap_err(), reason);
+                assert_eq!(bath, soup.bath);
+                println!("{} {}  inert ({reason:?})", MELL_NAMES[op], MELL_NAMES[arg]);
+            } else {
+                let rx = result.unwrap();
+                assert_eq!(
+                    rx.products,
+                    expected
+                        .iter()
+                        .map(|&s| soup.species[s].clone())
+                        .collect::<Vec<_>>()
+                );
+                if (op, arg) == (H, BH) {
+                    assert_eq!(
+                        rx.trace
+                            .iter()
+                            .filter(|&&r| r == Rule::Copy(MellKind::Contract))
+                            .count(),
+                        9
+                    );
+                }
+                let fuel = if op == H { 3 } else { 0 };
+                assert_eq!((bath.fuel, bath.waste), (6 - fuel, fuel));
+                let products = expected
+                    .iter()
+                    .map(|&s| MELL_NAMES[s])
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                println!(
+                    "{} {}  -> {products}   F used {fuel}, {} steps, peak {:?}",
+                    MELL_NAMES[op],
+                    MELL_NAMES[arg],
+                    rx.trace.len(),
+                    rx.peak_borrowed
+                );
+            }
+        }
+    }
+}
+
+fn mell_period() {
+    let mut soup = MellSoup::new(1, 6);
+    let before = soup.bath;
+    for (op, arg) in [(H, BH), (H, BK), (K, BH), (K, BK), (I, I), (I, I)] {
+        soup.collide(op, arg).unwrap();
+    }
+    assert_eq!(soup.counts, [1; 5]);
+    assert_eq!(soup.bath.structural, before.structural);
+    assert_eq!((soup.bath.fuel, soup.bath.waste), (0, 6));
+    println!(
+        "Period   counts {:?}, structural bath {:?}, 6 F -> 6 W",
+        soup.counts, soup.bath.structural
+    );
+}
+
+fn mell_perturbations() {
+    let mut soup = MellSoup::new(4, 6);
+    soup.dissolve(K, 0);
+    soup.collide(H, BK).unwrap();
+    assert_eq!(soup.counts[K], 2);
+
+    let mut knockout = MellSoup::new(4, 6);
+    knockout.dissolve(H, 0);
+    // One-step closure of the entire surviving support proves non-recovery
+    // for trajectories of any length in this flask.
+    for op in [K, I, BH, BK] {
+        for arg in [K, I, BH, BK] {
+            let mut bath = knockout.bath;
+            match MellArena::collide(&knockout.species[op], &knockout.species[arg], &mut bath) {
+                Ok(rx) => assert!(
+                    rx.products
+                        .iter()
+                        .all(|s| knockout.species[1..].contains(s))
+                ),
+                Err(MellError::NotArrow | MellError::TypeMismatch) => {}
+                Err(e) => panic!("unexpected blocked knockout probe {e:?}"),
+            }
+        }
+    }
+    assert_eq!(knockout.counts[H], 0);
+    let mut survivor = MellSoup::new(4, 6);
+    survivor.dissolve(H, 1);
+    survivor.collide(H, BH).unwrap();
+    assert_eq!(survivor.counts[H], 2);
+
+    let mut short = MellSoup::new(1, 3);
+    short.bath.structural[MellKind::Copier as usize] = 6;
+    let reserve = short.bath;
+    assert_eq!(
+        short.collide(H, BH),
+        Err(MellError::Missing(MellKind::Copier))
+    );
+    assert_eq!((short.counts, short.bath), ([1; 5], reserve));
+
+    let mut starved = MellSoup::new(1, 0);
+    let before = starved.bath;
+    assert_eq!(starved.collide(H, BH), Err(MellError::NoFuel));
+    assert_eq!((starved.counts, starved.bath), ([1; 5], before));
+    starved.collide(K, BH).unwrap();
+    assert_eq!(starved.counts, [1, 0, 2, 0, 1]);
+    println!(
+        "Knockouts   K regrew to 2, H-free support closed, one H regrew to 2. Six copiers rolled H !H back. At zero fuel K !H still produced I."
+    );
+}
+
+fn mell_invalid_inputs() {
+    use alchemy::mell::{MellFormula as F, MellNet as N};
+    let a = F::PosVar(0);
+    let open = N::Par(
+        Box::new(N::Box(Box::new(N::Ax(0, F::bang(a.clone()))))),
+        Box::new(N::Ax(0, F::why_not(a.dual()))),
+    );
+    assert_eq!(open.validate(), Err(MellError::OpenBox));
+    assert_eq!(
+        a.unify(&F::arrow(a.clone(), F::PosVar(1))),
+        Err(MellError::Occurs(0))
+    );
+    println!("Admission   open promotion and recursive monotype rejected");
+}
+
+fn cmd_mell(attempts: u64) {
+    mell_channels();
+    mell_period();
+    mell_perturbations();
+    mell_invalid_inputs();
+    mell_trajectory(attempts);
+}
+
+fn mell_trajectory(attempts: u64) {
+    let mut soup = MellSoup::new(128, attempts.saturating_mul(3));
+    let initial_mass = soup.inventory();
+    let mut rng = alchemy::flask::SplitMix64::new(0x4d45_4c4c);
+    let initial_fuel = soup.bath.fuel;
+    let mut reactions = [[0u64; 5]; 5];
+    let (mut inert, mut blocked) = (0, 0);
+    println!("Random ordered collisions, columns H K I !H !K");
+    println!("0 {:?}  waste 0", soup.counts);
+    for attempt in 1..=attempts {
+        let total = soup.counts.iter().sum();
+        if total < 2 {
+            println!("No pair available after {} encounters", attempt - 1);
+            break;
+        }
+        let (i, j) = rng.sample_distinct_pair(total);
+        let (op, arg) = (soup.species_at(i), soup.species_at(j));
+        match soup.collide(op, arg) {
+            Ok(()) => reactions[op][arg] += 1,
+            Err(MellError::NotArrow | MellError::TypeMismatch) => inert += 1,
+            Err(MellError::Missing(_) | MellError::NoFuel) => blocked += 1,
+            Err(e) => panic!("invalid collision {e:?}"),
+        }
+        if attempt % 2_000 == 0 || attempt == attempts {
+            println!("{attempt} {:?}  waste {}", soup.counts, soup.bath.waste);
+        }
+    }
+    assert_eq!(soup.inventory(), initial_mass);
+    assert_eq!(soup.bath.waste, 3 * (reactions[H][BH] + reactions[H][BK]));
+    assert_eq!(soup.bath.fuel + soup.bath.waste, initial_fuel);
+    for (op, row) in reactions.iter().enumerate() {
+        println!("{} commits {row:?}", MELL_NAMES[op]);
+    }
+    println!(
+        "Inert {inert}, resource-blocked {blocked}, final bath {:?}",
+        soup.bath
+    );
 }
 
 fn main() {
@@ -398,6 +701,12 @@ fn main() {
                 eprintln!("{e}");
                 std::process::exit(2);
             }
+        }
+        Some("mell") => {
+            let n = args.get(2).map_or(10_000, |s| {
+                s.parse().expect("mell expects a collision count")
+            });
+            cmd_mell(n);
         }
         Some("fig7") => cmd_fig7(),
         Some("replicator") => cmd_replicator(),
@@ -433,6 +742,184 @@ mod tests {
     use super::*;
     use alchemy::inet::{AbortReason, CellKind, Port, ScratchArena, ScratchBuilder};
     use alchemy::mll::{DrError, Formula};
+
+    #[test]
+    fn mell_all_channels_and_balanced_period() {
+        mell_channels();
+        mell_period();
+    }
+
+    #[test]
+    fn mell_knockouts_and_admission() {
+        mell_perturbations();
+        mell_invalid_inputs();
+    }
+
+    #[test]
+    fn mell_local_copy_and_erase_inside_nested_boxes() {
+        use alchemy::mell::{MellFormula as F, MellNet as N, TypeScheme};
+
+        let [h, k, i, bh, _] = metabolic_species();
+        let a = F::PosVar(0);
+        let b = F::PosVar(1);
+        let bang = F::bang(a.clone());
+        let body = F::tensor(
+            a.clone(),
+            F::tensor(a.clone(), F::tensor(bang.clone(), bang.clone())),
+        );
+        assert_eq!(
+            h.scheme(),
+            &TypeScheme {
+                num_vars: 1,
+                body: F::arrow(bang.clone(), body)
+            }
+        );
+        assert_eq!(
+            k.scheme(),
+            &TypeScheme {
+                num_vars: 2,
+                body: F::arrow(bang, F::arrow(b.clone(), b))
+            }
+        );
+        assert_eq!(
+            i.scheme(),
+            &TypeScheme {
+                num_vars: 1,
+                body: F::arrow(a.clone(), a)
+            }
+        );
+        assert_eq!(h.mass(), [0, 3, 1, 0, 2, 3, 0, 0, 0]);
+
+        let nested = N::Box(Box::new(bh.net().clone())).validate().unwrap();
+        let mut bath = MellSoup::new(1, 3).bath;
+        let rx = MellArena::collide(&h, &nested, &mut bath).unwrap();
+        let count = |rule| rx.trace.iter().filter(|&&r| r == rule).count();
+        assert_eq!(count(Rule::Copy(MellKind::Box)), 3);
+        assert_eq!(count(Rule::Copy(MellKind::Contract)), 9);
+        assert_eq!(count(Rule::CopyAx), 12);
+        assert_eq!(
+            rx.products,
+            [bh.clone(), bh, nested.clone(), nested.clone()]
+        );
+        for p in rx.products {
+            assert_eq!(p.net().clone().validate().unwrap(), p);
+        }
+
+        let rx = MellArena::collide(&k, &nested, &mut bath).unwrap();
+        assert_eq!(rx.products, [i]);
+        assert_eq!(
+            rx.trace
+                .iter()
+                .filter(|&&r| r == Rule::Erase(MellKind::Box))
+                .count(),
+            1
+        );
+        assert_eq!(rx.trace.iter().filter(|&&r| r == Rule::EraseAx).count(), 4);
+        assert_eq!((bath.fuel, bath.waste), (0, 3));
+    }
+
+    #[test]
+    fn mell_rollback_at_each_structural_reserve_and_partial_fuel() {
+        use alchemy::mell::STRUCTURAL;
+        let soup = MellSoup::new(1, 3);
+        let mut covered = [false; 9];
+        for (op, arg) in [(H, BH), (H, BK), (K, BH)] {
+            let collide = |bath: &mut MellBath| {
+                MellArena::collide(&soup.species[op], &soup.species[arg], bath)
+            };
+            let mut ample = soup.bath;
+            let rx = collide(&mut ample).unwrap();
+            let mut tight = MellBath {
+                structural: rx.peak_borrowed,
+                ..soup.bath
+            };
+            assert_eq!(collide(&mut tight).unwrap(), rx);
+            for (i, &required) in rx.peak_borrowed.iter().enumerate() {
+                if required > 0 {
+                    covered[i] = true;
+                    let mut bath = soup.bath;
+                    bath.structural[i] = required - 1;
+                    let original = bath;
+                    assert_eq!(collide(&mut bath), Err(MellError::Missing(STRUCTURAL[i])));
+                    assert_eq!(bath, original);
+                }
+            }
+        }
+        assert_eq!(covered, [true; 9]);
+        for fuel in [0, 1, 2] {
+            let original = MellBath {
+                fuel,
+                waste: 91,
+                ..soup.bath
+            };
+            let mut bath = original;
+            assert_eq!(
+                MellArena::collide(&soup.species[H], &soup.species[BH], &mut bath),
+                Err(MellError::NoFuel)
+            );
+            assert_eq!(bath, original);
+        }
+    }
+
+    #[test]
+    fn mell_duality_alpha_equivalence_and_internal_wiring() {
+        use alchemy::mell::{MellFormula as F, MellNet as N};
+        let f = F::bang(F::arrow(F::PosAtom(4), F::why_not(F::NegAtom(9))));
+        assert_eq!(f.dual().dual(), f);
+        let subst = F::tensor(F::NegVar(0), F::PosVar(1))
+            .unify(&F::tensor(f.clone(), F::PosVar(0)))
+            .unwrap();
+        assert_eq!(subst.apply(&F::PosVar(0)), f.dual());
+        assert_eq!(subst.apply(&F::NegVar(1)), f);
+        let cyclic = F::tensor(F::PosVar(0), F::PosVar(1))
+            .unify(&F::tensor(F::PosVar(1), F::bang(F::NegVar(0))));
+        assert!(matches!(cyclic, Err(MellError::Occurs(_))));
+
+        let ax = |id, ty| Box::new(N::Ax(id, ty));
+        let renamed = N::Par(ax(189, F::NegVar(631)), ax(189, F::PosVar(631)))
+            .validate()
+            .unwrap();
+        assert_eq!(renamed, metabolic_species()[I]);
+
+        // Same root type, same four leaves and link kinds. Closing the two
+        // internal axiom pairs separately makes the tensor unsplittable.
+        let wiring = |crossed| {
+            N::Par(
+                Box::new(N::Par(
+                    ax(7, F::NegAtom(0)),
+                    ax(if crossed { 8 } else { 7 }, F::PosAtom(0)),
+                )),
+                Box::new(N::Tensor(
+                    ax(if crossed { 7 } else { 8 }, F::PosAtom(0)),
+                    ax(8, F::NegAtom(0)),
+                )),
+            )
+        };
+        assert!(wiring(true).validate().is_ok());
+        assert!(matches!(
+            wiring(false).validate(),
+            Err(MellError::InvalidNet(_))
+        ));
+
+        // Two valid proofs with the same type and mass can be distinct species.
+        let permutations = |swap| {
+            let domain = N::Par(ax(1, F::NegVar(2)), ax(2, F::NegVar(2)));
+            let result = if swap { [2, 1] } else { [1, 2] };
+            let output = N::Tensor(ax(result[0], F::PosVar(2)), ax(result[1], F::PosVar(2)));
+            N::Par(Box::new(domain), Box::new(output))
+                .validate()
+                .unwrap()
+        };
+        let (straight, swapped) = (permutations(false), permutations(true));
+        assert_eq!(straight.scheme(), swapped.scheme());
+        assert_eq!(straight.mass(), swapped.mass());
+        assert_ne!(straight, swapped);
+    }
+
+    #[test]
+    fn mell_seeded_trajectory() {
+        mell_trajectory(4_000);
+    }
 
     #[test]
     fn test_mll_fig7_and_internal_cut_links() {
@@ -717,20 +1204,15 @@ mod tests {
         assert_eq!(kp, 1);
         assert_eq!(kd, 1);
 
-        let mut flask = CombinatorFlask::new(
-            Bath::new(600, 600, 200, 200),
-            ReduceConfig::default(),
-            99,
-        );
+        let mut flask =
+            CombinatorFlask::new(Bath::new(600, 600, 200, 200), ReduceConfig::default(), 99);
         let sp_p = flask.seed(p_copy, 8, Some("P_copy"));
         let sp_d1 = flask.seed(d1, 8, Some("D_1"));
         let sp_cp = flask.seed(code_p, 12, Some("!P_copy"));
         let sp_cd1 = flask.seed(code_d1, 12, Some("!D_1"));
 
-        let org = flask.analyze_organisation(
-            &[sp_p, sp_d1, sp_cp, sp_cd1],
-            Bath::new(200, 200, 200, 200),
-        );
+        let org = flask
+            .analyze_organisation(&[sp_p, sp_d1, sp_cp, sp_cd1], Bath::new(200, 200, 200, 200));
         assert!(
             org.is_algebraically_closed && org.is_self_maintaining,
             "4-species genetic core must satisfy S ∘ S = S: {:?}",
