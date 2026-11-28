@@ -17,5 +17,6 @@
 pub mod cubical;
 pub mod flask;
 pub mod inet;
+pub mod mell;
 pub mod mll;
 pub mod thermo;
