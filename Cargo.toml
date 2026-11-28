@@ -1,0 +1,8 @@
+[package]
+name = "alchemy"
+version = "0.1.0"
+edition = "2024"
+description = "Proof-net and conserved-bath interaction-combinator chemistry"
+license = "MIT OR Apache-2.0"
+
+[dependencies]

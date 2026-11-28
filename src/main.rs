@@ -1,0 +1,660 @@
+//! CLI entry point and integration test suite for `alchemy`.
+//!
+//! Subcommands:
+//! - `cargo run -- fig7`       : Verify Fontana's Figure 7 reaction & water-lock dynamics.
+//! - `cargo run -- replicator` : Replay the 29-cell conserved-bath replicator cycle (`2 R + E`).
+//! - `cargo run -- genetic`    : Verify Lafont's `!π + D_n` genetic cycle & self-repair.
+//! - `cargo run -- enumerate`  : Census of canonical reduced packages (`1..=3` cells).
+//! - `cargo run -- soup [N]`   : Run a conserved-bath stochastic flask for `N` collisions.
+
+use alchemy::flask::{
+    CombinatorFlask, MllMode, MllVessel, enumerate_reduced_packages,
+};
+use alchemy::inet::{Bath, Package, ReduceConfig};
+use alchemy::mll::{ProofNet, fontana_figure7_fixtures, react_fontana_fig7, react_orthodox_cut};
+
+fn cmd_fig7() {
+    let (pi1, pi2, alpha, beta, gamma, delta) = fontana_figure7_fixtures();
+    pi1.verify_danos_regnier(false)
+        .expect("Figure 7 Π₁ must pass Danos–Regnier");
+    pi2.verify_danos_regnier(false)
+        .expect("Figure 7 Π₂ must pass Danos–Regnier");
+
+    let rule_a = react_orthodox_cut(&pi1, 1, &pi2, 0, false).expect("Rule A cut on β/β⊥");
+    let rule_b = react_fontana_fig7(&pi1, 1, &pi2, 0).expect("Rule B cut on β/β⊥");
+
+    println!("=== Fontana & Buss (1996) Figure 7 Verification ===");
+    println!("Π₁ conclusions: {:?} (size={})", pi1.conclusions, pi1.structural_size());
+    println!("Π₂ conclusions: {:?} (size={})", pi2.conclusions, pi2.structural_size());
+    println!(
+        "Rule A (orthodox cut): {} product, conclusions={:?}, size={} (ΔS = -{})",
+        rule_a.products.len(),
+        rule_a.products[0].conclusions,
+        rule_a.products[0].structural_size(),
+        (pi1.structural_size() + pi2.structural_size()) - rule_a.products[0].structural_size()
+    );
+    println!(
+        "Rule B (Figure 7):     {} products: P1={:?}, P2={:?} (is_eta={})",
+        rule_b.len(),
+        rule_b[0].conclusions,
+        rule_b[1].conclusions,
+        rule_b[1].is_eta_identity()
+    );
+    assert_eq!(rule_b[0].conclusions, vec![alpha, gamma, delta]);
+    assert_eq!(rule_b[1], ProofNet::eta_identity(&beta));
+
+    // Demonstrate Theorems 1 & 2 on a 40-molecule vessel (20 Π₁ + 20 Π₂):
+    let mut init = Vec::new();
+    for _ in 0..20 {
+        init.push(pi1.clone());
+        init.push(pi2.clone());
+    }
+    let mut vessel_a = MllVessel::new(
+        init.clone(),
+        MllMode::OrthodoxCut {
+            cleave_root_tensor: false,
+        },
+        42,
+    );
+    let s0 = vessel_a.total_structural_size();
+    for _ in 0..5_000 {
+        vessel_a.step_random();
+    }
+    println!(
+        "Rule A 40-mol vessel after 5000 trials: reactive={}, state_changes={}, molecules={}->{} (S: {}->{}, reactive_left={})",
+        vessel_a.reactive_collisions,
+        vessel_a.state_changing_collisions,
+        40,
+        vessel_a.molecules.len(),
+        s0,
+        vessel_a.total_structural_size(),
+        vessel_a.has_any_reactive_pair()
+    );
+
+    let mut vessel_b = MllVessel::new(init, MllMode::FontanaFig7, 42);
+    for _ in 0..5_000 {
+        vessel_b.step_random();
+    }
+    println!(
+        "Rule B 40-mol vessel after 5000 trials: reactive={}, state_changes={} (bound <= 40), water_η={}/{}",
+        vessel_b.reactive_collisions,
+        vessel_b.state_changing_collisions,
+        vessel_b.eta_water_count(),
+        vessel_b.molecules.len()
+    );
+}
+
+fn cmd_replicator() {
+    let r = Package::replicator_29();
+    let e = Package::era();
+    let cfg = ReduceConfig {
+        max_steps: 4096,
+        commute_con0_con1: true,
+        cleave_root_con1: true,
+    };
+
+    println!("=== 29-Cell Conserved-Bath Replicator Cycle (2 R + E) ===");
+    println!("R cells = {}, E cells = {}", r.cell_counts(), e.cell_counts());
+
+    // Exact 3-step period in minimal bath [22, 9, 12, 13] (or schedule-universal [39, 21, 47, 29]):
+    let init_bath = Bath::new(39, 21, 47, 29);
+    let mut flask = CombinatorFlask::new(init_bath, cfg, 1);
+    let sp_r = flask.seed(r.clone(), 2, Some("R"));
+    let sp_e = flask.seed(e.clone(), 1, Some("E"));
+    println!("Start: bath={}, census={:?}", flask.bath, flask.live_census());
+
+    // 1. Collide R (slot 0) + R (slot 1) -> 3 R + E
+    let out1 = flask.collide_slots(0, 1).expect("R + R must commit");
+    println!(
+        "After R + R -> {:?} ({} products): bath={}, census={:?}",
+        out1,
+        out1.len(),
+        flask.bath,
+        flask.live_census()
+    );
+    assert_eq!(flask.species[sp_r.0 as usize].live_count, 3);
+    assert_eq!(flask.species[sp_e.0 as usize].live_count, 2);
+
+    // 2. Collide one R with one E -> E
+    let idx_r = flask.molecules.iter().position(|&s| s == sp_r).unwrap();
+    let idx_e = flask.molecules.iter().position(|&s| s == sp_e).unwrap();
+    flask.collide_slots(idx_r, idx_e).expect("R + E must commit");
+    println!("After R + E -> E: bath={}, census={:?}", flask.bath, flask.live_census());
+
+    // 3. Collide E + E -> E
+    let e_positions: Vec<usize> = flask
+        .molecules
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, &s)| (s == sp_e).then_some(idx))
+        .collect();
+    flask
+        .collide_slots(e_positions[0], e_positions[1])
+        .expect("E + E must commit");
+    println!("After E + E -> E: bath={}, census={:?}", flask.bath, flask.live_census());
+    assert_eq!(flask.bath, init_bath);
+    assert_eq!(flask.species[sp_r.0 as usize].live_count, 2);
+    assert_eq!(flask.species[sp_e.0 as usize].live_count, 1);
+
+    let report = flask.analyze_organisation(&[sp_r, sp_e], init_bath);
+    println!(
+        "Organisation {{R, E}}: closed={}, self_maintaining={}, leaked={:?}",
+        report.is_algebraically_closed, report.is_self_maintaining, report.leaked_products
+    );
+}
+
+fn cmd_genetic() {
+    let p_copy = Package::guarded_polymerase();
+    let d1 = Package::decoder_for_dups(1);
+    let (code_p, kp) = p_copy.encode_lafont_code();
+    let (code_d, kd) = d1.encode_lafont_code();
+    assert_eq!(kp, 1);
+    assert_eq!(kd, 1);
+
+    let cfg = ReduceConfig {
+        max_steps: 4096,
+        commute_con0_con1: false,
+        cleave_root_con1: true,
+    };
+    let mut flask = CombinatorFlask::new(Bath::new(500, 500, 500, 500), cfg, 7);
+    let sp_p = flask.seed(p_copy, 6, Some("P_copy"));
+    let sp_d = flask.seed(d1, 6, Some("D_1"));
+    let sp_cp = flask.seed(code_p, 8, Some("!P_copy"));
+    let sp_cd = flask.seed(code_d, 8, Some("!D_1"));
+
+    let org = flask.analyze_organisation(&[sp_p, sp_d, sp_cp, sp_cd], Bath::new(200, 200, 200, 200));
+    println!("=== Polarity-Strict 4-Species Polymerase-Ribosome-Genome Organisation ===");
+    println!(
+        "closed={}, self_maintaining={}, leaked={:?}, unproduced={:?}",
+        org.is_algebraically_closed,
+        org.is_self_maintaining,
+        org.leaked_products,
+        org.unproduced_in_set
+    );
+    assert!(org.is_algebraically_closed && org.is_self_maintaining);
+
+    // Perturbation test: dissolve 100% of live P_copy into the bath and run 50 collisions!
+    let dissolved = flask.dissolve_species_to_bath(sp_p);
+    println!("Dissolved all {} copies of P_copy into bath; running 50 collisions...", dissolved);
+    flask.run(50);
+    println!(
+        "Post-repair census: P_copy={} (synthesized={}), D_1={}, !P_copy={}, !D_1={}, bath={}",
+        flask.species[sp_p.0 as usize].live_count,
+        flask.species[sp_p.0 as usize].total_synthesized,
+        flask.species[sp_d.0 as usize].live_count,
+        flask.species[sp_cp.0 as usize].live_count,
+        flask.species[sp_cd.0 as usize].live_count,
+        flask.bath
+    );
+}
+
+fn cmd_enumerate() {
+    let pkgs = enumerate_reduced_packages(3, true);
+    println!("=== Canonical Non-Cleavable Reduced 1-Root Packages (1..=3 cells) ===");
+    for s in 1..=3 {
+        let count = pkgs.iter().filter(|p| p.size() == s).count();
+        println!("  size {} cells: {} canonical species", s, count);
+    }
+    println!("  total (<= 3 cells): {}", pkgs.len());
+}
+
+fn cmd_soup(n_collisions: u64) {
+    let cfg = ReduceConfig {
+        max_steps: 2048,
+        commute_con0_con1: true,
+        cleave_root_con1: true,
+    };
+    let mut flask = CombinatorFlask::new(Bath::new(2_000, 1_000, 1_000, 1_000), cfg, 0xA1C4_E370);
+    let r = Package::replicator_29();
+    let delta = Package::delta_duplicator();
+    let (code_delta, _) = delta.encode_lafont_code();
+    let d1 = Package::decoder_for_dups(1);
+
+    let sp_r = flask.seed(r, 25, Some("R29"));
+    flask.seed(Package::era(), 30, Some("E"));
+    flask.seed(Package::identity(), 20, Some("I"));
+    flask.seed(Package::k_comb(), 15, Some("K"));
+    flask.seed(delta, 15, Some("Δ"));
+    flask.seed(code_delta, 15, Some("!Δ"));
+    flask.seed(d1, 15, Some("D1"));
+
+    flask.run(n_collisions);
+    println!(
+        "=== Conserved-Bath Soup after {} collisions ===",
+        flask.total_collisions
+    );
+    println!(
+        "committed={}, aborts_bath={:?}, aborts_steps={}, aborts_circle={}, cleavages={}",
+        flask.committed_collisions,
+        flask.aborts_bath,
+        flask.aborts_step_limit,
+        flask.aborts_unreduced,
+        flask.total_cleavages
+    );
+    println!("bath={} (total_mass={})", flask.bath, flask.current_total_mass());
+    println!(
+        "live molecules={}, distinct species discovered={}, R29 count={}",
+        flask.molecules.len(),
+        flask.species.len(),
+        flask.species[sp_r.0 as usize].live_count
+    );
+    for (sp, cnt) in flask.live_census().into_iter().take(10) {
+        let rec = &flask.species[sp.0 as usize];
+        println!("  {:>5} x {}  {}", cnt, rec.display_name(), rec.cells);
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(String::as_str) {
+        Some("fig7") => cmd_fig7(),
+        Some("replicator") => cmd_replicator(),
+        Some("genetic") => cmd_genetic(),
+        Some("enumerate") => cmd_enumerate(),
+        Some("soup") => {
+            let n = args
+                .get(2)
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(50_000);
+            cmd_soup(n);
+        }
+        _ => {
+            cmd_fig7();
+            println!();
+            cmd_replicator();
+            println!();
+            cmd_genetic();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alchemy::inet::{AbortReason, CellKind, Port, ScratchArena, ScratchBuilder};
+    use alchemy::mll::{DrError, Formula};
+
+    #[test]
+    fn test_mll_fig7_and_internal_cut_links() {
+        let (pi1, pi2, alpha, beta, gamma, delta) = fontana_figure7_fixtures();
+        assert!(pi1.verify_danos_regnier(false).is_ok());
+        assert!(pi2.verify_danos_regnier(false).is_ok());
+
+        // Invalid cyclic structure must fail Danos–Regnier:
+        let bad_tensor = ProofNet {
+            conclusions: vec![Formula::tensor(Formula::neg(0), Formula::pos(0))],
+            partner: vec![1, 0],
+        };
+        assert!(matches!(
+            bad_tensor.verify_danos_regnier(true),
+            Err(DrError::SwitchingCycle { .. })
+        ));
+
+        // Exact Figure 7 outputs:
+        let prods = react_fontana_fig7(&pi1, 1, &pi2, 0).unwrap();
+        assert_eq!(prods.len(), 2);
+        assert_eq!(prods[0].conclusions, vec![alpha, gamma, delta]);
+        assert!(prods[0].verify_danos_regnier(false).is_ok());
+        assert_eq!(prods[1], ProofNet::eta_identity(&beta));
+        assert!(prods[1].verify_danos_regnier(false).is_ok());
+
+        // Cut with internal axiom link inside `L = ⊢ A ⅋ A⊥` against `K = ⊢ A⊥ ⊗ A, A, A⊥`:
+        let l_net = ProofNet {
+            conclusions: vec![Formula::par(Formula::pos(0), Formula::neg(0))],
+            partner: vec![1, 0],
+        };
+        let k_net = ProofNet {
+            conclusions: vec![
+                Formula::tensor(Formula::neg(0), Formula::pos(0)),
+                Formula::pos(0),
+                Formula::neg(0),
+            ],
+            partner: vec![2, 3, 0, 1],
+        };
+        assert!(l_net.verify_danos_regnier(false).is_ok());
+        assert!(k_net.verify_danos_regnier(false).is_ok());
+
+        let cut_lk = react_orthodox_cut(&l_net, 0, &k_net, 0, false).unwrap();
+        assert_eq!(cut_lk.closed_loops_discarded, 0);
+        assert_eq!(cut_lk.products.len(), 1);
+        assert_eq!(
+            cut_lk.products[0],
+            ProofNet {
+                conclusions: vec![Formula::pos(0), Formula::neg(0)],
+                partner: vec![1, 0],
+            }
+        );
+
+        let fig7_lk = react_fontana_fig7(&l_net, 0, &k_net, 0).unwrap();
+        assert_eq!(fig7_lk.len(), 2);
+        assert!(fig7_lk[0].verify_danos_regnier(false).is_ok());
+        assert!(fig7_lk[1].verify_danos_regnier(false).is_ok());
+        assert_eq!(
+            fig7_lk[0].ax_links() + fig7_lk[1].ax_links(),
+            l_net.ax_links() + k_net.ax_links()
+        );
+    }
+
+    #[test]
+    fn test_mll_mix_and_girard_tensor_splitting() {
+        // MLL_MIX 2->2 splitting without water retention:
+        // Π_split: ⊢ A, B, A⊥ ⅋ B⊥  (leaves: 0:A, 1:B, 2:A⊥, 3:B⊥; partner [2, 3, 0, 1])
+        let pi_split = ProofNet {
+            conclusions: vec![
+                Formula::pos(0),
+                Formula::pos(1),
+                Formula::par(Formula::neg(0), Formula::neg(1)),
+            ],
+            partner: vec![2, 3, 0, 1],
+        };
+        assert!(matches!(
+            pi_split.verify_danos_regnier(false),
+            Err(DrError::SwitchingDisconnected { .. })
+        ));
+        assert!(pi_split.verify_danos_regnier(true).is_ok());
+
+        // Π_pair: ⊢ A ⊗ B, A⊥, B⊥ (pure connected MLL⁻!)
+        let pi_pair = ProofNet {
+            conclusions: vec![
+                Formula::tensor(Formula::pos(0), Formula::pos(1)),
+                Formula::neg(0),
+                Formula::neg(1),
+            ],
+            partner: vec![2, 3, 0, 1],
+        };
+        assert!(pi_pair.verify_danos_regnier(false).is_ok());
+
+        let out = react_orthodox_cut(&pi_split, 2, &pi_pair, 0, false).unwrap();
+        assert_eq!(out.products.len(), 2);
+        for m in &out.products {
+            assert!(m.verify_danos_regnier(false).is_ok());
+        }
+
+        // Girard root ⊗-cleavage on single-conclusion `⊢ (A ⅋ A⊥) ⊗ (B ⅋ B⊥)`:
+        let root_ten = ProofNet {
+            conclusions: vec![Formula::tensor(
+                Formula::par(Formula::pos(0), Formula::neg(0)),
+                Formula::par(Formula::pos(1), Formula::neg(1)),
+            )],
+            partner: vec![1, 0, 3, 2],
+        };
+        assert!(root_ten.verify_danos_regnier(false).is_ok());
+        let cleaved = root_ten.extract_molecules(true);
+        assert_eq!(cleaved.len(), 2);
+        assert_eq!(
+            cleaved[0].conclusions,
+            vec![Formula::par(Formula::pos(0), Formula::neg(0))]
+        );
+        assert_eq!(
+            cleaved[1].conclusions,
+            vec![Formula::par(Formula::pos(1), Formula::neg(1))]
+        );
+    }
+
+    #[test]
+    fn test_water_lock_bound_on_fig7_vessel() {
+        let (pi1, pi2, _, _, _, _) = fontana_figure7_fixtures();
+        let n = 24usize;
+        let mut init = Vec::with_capacity(n);
+        for k in 0..n {
+            init.push(if k % 2 == 0 { pi1.clone() } else { pi2.clone() });
+        }
+        let mut vessel = MllVessel::new(init, MllMode::FontanaFig7, 2026);
+        for _ in 0..4_000 {
+            vessel.step_random();
+        }
+        assert!(vessel.state_changing_collisions <= n as u64);
+        assert_eq!(vessel.molecules.len(), n);
+    }
+
+    #[test]
+    fn test_port_cell_identity_and_template_duplication() {
+        let delta = Package::delta_duplicator();
+        let templates = [
+            Package::era(),
+            Package::identity(),
+            Package::k_comb(),
+            Package::false_comb(),
+            Package::projector(4, 2),
+            Package::schedule_witness_m5(),
+        ];
+        let mut arena = ScratchArena::with_capacity(128);
+        let cfg = ReduceConfig::default();
+
+        for m in &templates {
+            let c = m.cell_counts();
+            let (_wpa, waa, fprin, faux) = m.wire_stats();
+            let lhs = (c.0[0] + c.0[1] + c.0[2]) as i64 - (c.0[3] as i64);
+            let rhs = 2 * (waa as i64) + (faux as i64) - (fprin as i64);
+            assert_eq!(lhs, rhs, "Port-Cell Identity failed on {:?}", m);
+
+            let init_bath = Bath::new(20, 20, 20, 20);
+            let mut bath = init_bath;
+            let out = arena
+                .collide_packages(&delta, m, &mut bath, cfg)
+                .expect("Δ + M must succeed in ample bath");
+            assert_eq!(out.products, vec![m.clone(), m.clone()]);
+            // Check Theorem 3c exact net bath formula:
+            assert_eq!(bath.0[0], init_bath.0[0] + 1 - c.0[0]);
+            assert_eq!(bath.0[1], init_bath.0[1] + 1 - c.0[1]);
+            assert_eq!(bath.0[2], init_bath.0[2] + 1);
+            assert_eq!(bath.0[3], init_bath.0[3] - c.0[3]);
+        }
+    }
+
+    #[test]
+    fn test_replicator_29_exact_channels_and_rollback() {
+        let r = Package::replicator_29();
+        let e = Package::era();
+        assert_eq!(r.cell_counts(), Bath::new(21, 6, 1, 1));
+        assert_eq!(r.wire_stats().1, 14); // 14 aux-aux wires!
+
+        let cfg = ReduceConfig {
+            max_steps: 4096,
+            commute_con0_con1: true,
+            cleave_root_con1: true,
+        };
+        let mut arena = ScratchArena::with_capacity(256);
+
+        // Channel 1: R + R -> 3 R + E in 92 local interactions (+ 1 APP + 3 CLEAVEs)
+        // Using the schedule-universal reserve [39, 21, 47, 29] (FIFO queue peaks slightly
+        // above the min-ID schedule's 12 δ due to COMM tie-break ordering!):
+        let init_bath = Bath::new(39, 21, 47, 29);
+        let mut bath = init_bath;
+        let rr = arena
+            .collide_packages(&r, &r, &mut bath, cfg)
+            .expect("R + R must succeed in finite bath [39, 21, 47, 29]");
+        assert_eq!(rr.steps, 92);
+        assert_eq!(rr.products.len(), 4);
+        assert_eq!(rr.products.iter().filter(|&p| *p == r).count(), 3);
+        assert_eq!(rr.products.iter().filter(|&p| *p == e).count(), 1);
+        assert_eq!(bath, Bath::new(18, 15, 46, 27));
+
+        // Channel 2: R + E -> E in 42 local interactions
+        let re = arena
+            .collide_packages(&r, &e, &mut bath, cfg)
+            .expect("R + E must succeed");
+        assert_eq!(re.steps, 42);
+        assert_eq!(re.products, vec![e.clone()]);
+        assert_eq!(bath, Bath::new(39, 21, 47, 28));
+
+        // Channel 3: E + E -> E in 2 local interactions, restoring [39, 21, 47, 29]!
+        let ee = arena
+            .collide_packages(&e, &e, &mut bath, cfg)
+            .expect("E + E must succeed");
+        assert_eq!(ee.steps, 2);
+        assert_eq!(ee.products, vec![e.clone()]);
+        assert_eq!(bath, init_bath);
+
+        // Channel 4: E + R -> E in 44 local interactions
+        let mut bath_er = init_bath;
+        let er = arena
+            .collide_packages(&e, &r, &mut bath_er, cfg)
+            .expect("E + R must succeed");
+        assert_eq!(er.steps, 44);
+        assert_eq!(er.products, vec![e.clone()]);
+
+        // Polarity-strict mode (`commute_con0_con1 = false`) must abort cleanly and preserve bath:
+        let strict_cfg = ReduceConfig {
+            commute_con0_con1: false,
+            ..cfg
+        };
+        let snap = Bath::new(50, 50, 50, 50);
+        let mut b_strict = snap;
+        assert_eq!(
+            arena.collide_packages(&r, &r, &mut b_strict, strict_cfg),
+            Err(AbortReason::IrreducibleCut)
+        );
+        assert_eq!(b_strict, snap);
+
+        // Starved bath must roll back cleanly with zero leak:
+        let mut b_starved = Bath::new(22, 9, 5, 13);
+        assert_eq!(
+            arena.collide_packages(&r, &r, &mut b_starved, cfg),
+            Err(AbortReason::BathExhausted(2))
+        );
+        assert_eq!(b_starved, Bath::new(22, 9, 5, 13));
+    }
+
+    #[test]
+    fn test_lafont_genetic_code_and_perturbation_repair() {
+        // Encode a 2-dup enzyme `(λx. Δ(Δ x))` or `R_29` itself and verify `D_n + !π -> π`!
+        let r29 = Package::replicator_29();
+        let (code_r29, n_dup) = r29.encode_lafont_code();
+        assert_eq!(n_dup, 1);
+        assert!(!code_r29.has_dup());
+
+        let d1 = Package::decoder_for_dups(1);
+        let mut arena = ScratchArena::with_capacity(256);
+        let mut bath = Bath::new(100, 100, 100, 100);
+        let out = arena
+            .collide_packages(&d1, &code_r29, &mut bath, ReduceConfig::default())
+            .expect("D_1 + !R29 must decode to R29 even without Con0/Con1 commutation");
+        assert_eq!(out.products, vec![r29.clone()]);
+
+        // Exact 4-species closure (`S ∘ S = S`) & perturbation self-repair of
+        // `{P_copy, D_1, !P_copy, !D_1}` under polarity-strict combinators:
+        let p_copy = Package::guarded_polymerase();
+        let (code_p, kp) = p_copy.encode_lafont_code();
+        let (code_d1, kd) = d1.encode_lafont_code();
+        assert_eq!(kp, 1);
+        assert_eq!(kd, 1);
+
+        let mut flask = CombinatorFlask::new(
+            Bath::new(600, 600, 200, 200),
+            ReduceConfig::default(),
+            99,
+        );
+        let sp_p = flask.seed(p_copy, 8, Some("P_copy"));
+        let sp_d1 = flask.seed(d1, 8, Some("D_1"));
+        let sp_cp = flask.seed(code_p, 12, Some("!P_copy"));
+        let sp_cd1 = flask.seed(code_d1, 12, Some("!D_1"));
+
+        let org = flask.analyze_organisation(
+            &[sp_p, sp_d1, sp_cp, sp_cd1],
+            Bath::new(200, 200, 200, 200),
+        );
+        assert!(
+            org.is_algebraically_closed && org.is_self_maintaining,
+            "4-species genetic core must satisfy S ∘ S = S: {:?}",
+            org
+        );
+
+        // Verify `Amp_δ + R_δ -> R_δ + R_δ` recruits `+1 δ` from the bath even under
+        // `commute_con0_con1 = false`:
+        let amp = Package::delta_recruiter();
+        let r_dup = Package::root_dup();
+        let mut bath_rec = Bath::new(10, 10, 10, 10);
+        let rec_out = arena
+            .collide_packages(&amp, &r_dup, &mut bath_rec, ReduceConfig::default())
+            .expect("Amp_δ + R_δ must double R_δ from bath");
+        assert_eq!(rec_out.products, vec![r_dup.clone(), r_dup]);
+        assert_eq!(bath_rec, Bath::new(11, 12, 9, 10)); // recruited 1 δ from bath!
+
+        // Perturbation 1: dissolve 100% of `P_copy` into bath and verify endogenous resynthesis!
+        let dissolved_p = flask.dissolve_species_to_bath(sp_p);
+        assert_eq!(dissolved_p, 8);
+        assert_eq!(flask.species[sp_p.0 as usize].live_count, 0);
+        flask.run(40);
+        assert!(
+            flask.species[sp_p.0 as usize].total_synthesized > 0
+                && flask.species[sp_p.0 as usize].live_count > 0,
+            "P_copy must be endogenously resynthesized from D_1 + !P_copy after deletion"
+        );
+
+        // Perturbation 2: if 100% of ribosome `D_1` is deleted simultaneously, translation
+        // halts (ribosome-knockout lethality!) even though surviving `P_copy` replicates `!D_1`!
+        let pre_cd1 = flask.species[sp_cd1.0 as usize].live_count;
+        let dissolved_d1 = flask.dissolve_species_to_bath(sp_d1);
+        assert!(dissolved_d1 > 0);
+        assert_eq!(flask.species[sp_d1.0 as usize].live_count, 0);
+        flask.run(120);
+        assert_eq!(
+            flask.species[sp_d1.0 as usize].live_count, 0,
+            "total ribosome knockout cannot translate !D_1 without at least 1 ribosome"
+        );
+        assert!(
+            flask.species[sp_cd1.0 as usize].live_count > pre_cd1,
+            "surviving P_copy continues replicating !D_1 after ribosome knockout"
+        );
+        flask.assert_mass_conserved();
+    }
+
+    #[test]
+    fn test_vicious_circle_reachable_from_root_rejected() {
+        // Construct a raw net where a length-1 principal cycle `c:0 <-> c:1` is reachable
+        // via auxiliary port `r:1 <-> c:2` (`r:0 -> RootCap, r:2 <-> e:0`) and confirm
+        // `Package::verify_reduced` rejects it!
+        let cap = Port::new(3, 0);
+        let bad_pkg = Package {
+            kinds: vec![CellKind::Con0, CellKind::Con0, CellKind::Era],
+            ports: vec![
+                [cap, Port::new(1, 2), Port::new(2, 0)],
+                [Port::new(1, 1), Port::new(1, 0), Port::new(0, 1)],
+                [Port::new(0, 2), Port::NONE, Port::NONE],
+            ],
+            root_target: Port::new(0, 0),
+        };
+        assert_eq!(
+            bad_pkg.verify_reduced(),
+            Err("vicious circle detected along principal path")
+        );
+    }
+
+    #[test]
+    fn test_canonical_isomorphism_and_stochastic_mass_conservation() {
+        // Build `Δ` with cells allocated in reverse order and confirm `Package` equality!
+        let delta_a = Package::delta_duplicator();
+        let delta_b = ScratchBuilder::build(|b| {
+            let ten = b.add_cell(CellKind::Con1);
+            let dup = b.add_cell(CellKind::Dup);
+            let lam = b.add_cell(CellKind::Con0);
+            b.link(Port::new(dup, 1), Port::new(ten, 1));
+            b.link(Port::new(dup, 2), Port::new(ten, 2));
+            b.link(Port::new(lam, 2), Port::new(ten, 0));
+            b.link(Port::new(lam, 1), Port::new(dup, 0));
+            Port::new(lam, 0)
+        });
+        assert_eq!(delta_a, delta_b);
+
+        // Run 25,000 random collisions and verify exact mass conservation at exit!
+        let mut flask = CombinatorFlask::new(
+            Bath::new(500, 300, 300, 300),
+            ReduceConfig {
+                max_steps: 1024,
+                commute_con0_con1: true,
+                cleave_root_con1: true,
+            },
+            777,
+        );
+        let small = enumerate_reduced_packages(2, true);
+        assert!(!small.is_empty());
+        for p in small {
+            flask.seed(p, 4, None);
+        }
+        flask.seed(Package::replicator_29(), 6, Some("R29"));
+        flask.seed(Package::delta_duplicator(), 6, Some("Δ"));
+        flask.run(25_000);
+        flask.assert_mass_conserved();
+    }
+}
