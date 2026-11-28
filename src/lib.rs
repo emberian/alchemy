@@ -11,7 +11,10 @@
 //! - [`flask`]: Stochastic mass-action reactor over conserved-bath packages and
 //!   proof-nets, reaction-network extraction, algebraic closure / center analysis,
 //!   and deletion / self-repair experiments.
+//! - [`cubical`]: Database-style sharing-graph cubical normaliser (`DimArena` De Morgan
+//!   ROBDDs, `CofArena` downward-closed ternary face diagrams, memoised `CubicalEngine`).
 
+pub mod cubical;
 pub mod flask;
 pub mod inet;
 pub mod mll;

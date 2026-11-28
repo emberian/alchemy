@@ -7,6 +7,10 @@
 //! - `cargo run -- enumerate`  : Census of canonical reduced packages (`1..=3` cells).
 //! - `cargo run -- soup [N]`   : Run a conserved-bath stochastic flask for `N` collisions.
 
+//! - `cargo run -- phase [N]`  : Measure the `m = 5` mass-action survival bifurcation.
+//! - `cargo run -- cubical`    : Run sharing-graph cubical normaliser & signed Brunerie `β₃`.
+
+use alchemy::cubical::{CofId, CubicalEngine, CubicalType, DimId, Wall};
 use alchemy::flask::{
     CombinatorFlask, MllMode, MllVessel, enumerate_reduced_packages,
 };
@@ -286,6 +290,105 @@ fn cmd_phase(n_collisions: u64) {
     }
 }
 
+fn cmd_cubical() {
+    let mut eng = CubicalEngine::new();
+
+    // 1. Verify 4D and 5D cube restriction order-independence & memoisation:
+    // Build a 4-dimensional nested `hcomp` witness over axes `0, 1, 2, 3`:
+    let d0 = eng.dims.var(0);
+    let mut box_4d = eng.mk_s1_loop(d0);
+    for d in 0..4u16 {
+        let comp_v = 10 + d;
+        let g0 = eng.cofs.dim_eq0(d);
+        let g1 = eng.cofs.dim_eq1(d);
+        let base = eng.mk_s1_base();
+        let d_comp = eng.dims.var(comp_v);
+        let w_loop = eng.mk_s1_loop(d_comp);
+        box_4d = eng.mk_hcomp(
+            CubicalType::S1,
+            comp_v,
+            vec![
+                Wall {
+                    guard: g0,
+                    body: base,
+                },
+                Wall {
+                    guard: g1,
+                    body: w_loop,
+                },
+            ],
+            box_4d,
+            CofId::TOP,
+        );
+    }
+
+    // Visit all `2^4 * 4! = 384` ordered vertex restriction chains and verify they hit
+    // the exact 16 canonical corner values via `reindex_memo`!
+    let mut perms = Vec::new();
+    fn gen_perms(cur: &mut Vec<u16>, rem: &mut Vec<u16>, out: &mut Vec<Vec<u16>>) {
+        if rem.is_empty() {
+            out.push(cur.clone());
+            return;
+        }
+        for idx in 0..rem.len() {
+            let v = rem.remove(idx);
+            cur.push(v);
+            gen_perms(cur, rem, out);
+            cur.pop();
+            rem.insert(idx, v);
+        }
+    }
+    gen_perms(&mut Vec::new(), &mut vec![0, 1, 2, 3], &mut perms);
+    assert_eq!(perms.len(), 24);
+
+    let mut corner_vals = [None; 16];
+    let mut total_vertex_walks = 0usize;
+    for corner_bits in 0..16usize {
+        for perm in &perms {
+            total_vertex_walks += 1;
+            let mut cur_val = box_4d;
+            let mut cur_loc = CofId::TOP;
+            for &ax in perm {
+                let bit_one = ((corner_bits >> ax) & 1) == 1;
+                let ep = if bit_one { DimId::ONE } else { DimId::ZERO };
+                let ax_cof = if bit_one {
+                    eng.cofs.dim_eq1(ax)
+                } else {
+                    eng.cofs.dim_eq0(ax)
+                };
+                cur_loc = eng.cofs.meet(cur_loc, ax_cof);
+                cur_val = eng.subst_single_dim(cur_val, ax, ep, cur_loc);
+            }
+            if let Some(prev) = corner_vals[corner_bits] {
+                assert_eq!(
+                    cur_val, prev,
+                    "restriction order must yield identical interned ValId!"
+                );
+            } else {
+                corner_vals[corner_bits] = Some(cur_val);
+            }
+        }
+    }
+
+    // 2. Normalise Ljungström–Mörtberg's signed Brunerie number `β₃` to `-2`!
+    let (_val_id, beta3) = eng.eval_signed_brunerie_beta3();
+    assert_eq!(beta3, -2);
+
+    println!("=== Sharing-Graph Cubical Normaliser ===");
+    println!(
+        "4D cube vertex chains walked: {} (2^4 * 4!) -> unique corner answers: 16",
+        total_vertex_walks
+    );
+    println!("Signed Brunerie term β₃ = ξ(η₃ ∘ ℓ) normalised to: {}", beta3);
+    println!(
+        "DAG Arena sizes: DimBDD={}, CofTDD={}, ValDAG={}",
+        eng.dims.node_count(),
+        eng.cofs.node_count(),
+        eng.value_count()
+    );
+    println!("Engine telemetry: {:?}", eng.stats);
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
@@ -293,6 +396,7 @@ fn main() {
         Some("replicator") => cmd_replicator(),
         Some("genetic") => cmd_genetic(),
         Some("enumerate") => cmd_enumerate(),
+        Some("cubical") => cmd_cubical(),
         Some("phase") => {
             let n = args
                 .get(2)
@@ -722,5 +826,83 @@ mod tests {
         flask.seed(Package::delta_duplicator(), 6, Some("Δ"));
         flask.run(25_000);
         flask.assert_mass_conserved();
+    }
+
+    #[test]
+    fn test_cubical_de_morgan_tdd_sharing_and_brunerie_beta3() {
+        let mut eng = CubicalEngine::new();
+
+        // 1. Free De Morgan laws WITHOUT Boolean complement collapse (`i ∧ ~i != 0` and
+        // separation of Kleene's false inequality `i ∧ ~i <= j ∨ ~j`):
+        let i0 = eng.dims.var(0);
+        let ni0 = eng.dims.rev(i0);
+        let j0 = eng.dims.var(1);
+        let nj0 = eng.dims.rev(j0);
+        let i_meet_ni = eng.dims.meet(i0, ni0);
+        let j_join_nj = eng.dims.join(j0, nj0);
+        assert_ne!(i_meet_ni, DimId::ZERO);
+        assert_ne!(j_join_nj, DimId::ONE);
+        assert_ne!(eng.dims.meet(i_meet_ni, j_join_nj), i_meet_ni);
+        let ij = eng.dims.join(i0, j0);
+        let rev_ij = eng.dims.rev(ij);
+        let ni_meet_nj = eng.dims.meet(ni0, nj0);
+        assert_eq!(rev_ij, ni_meet_nj);
+
+        // 2. Connection pullback (`(i = 0)[i := j ∧ k] == (j = 0) ∨ (k = 0)`):
+        let k0 = eng.dims.var(2);
+        let jk = eng.dims.meet(j0, k0);
+        let sid = eng.dims.intern_sub(vec![jk, j0, k0]);
+        let ci0 = eng.cofs.dim_eq0(0);
+        let pulled = eng.cofs.pullback(ci0, sid, &mut eng.dims);
+        let cj0 = eng.cofs.dim_eq0(1);
+        let ck0 = eng.cofs.dim_eq0(2);
+        let expected = eng.cofs.join(cj0, ck0);
+        assert_eq!(pulled, expected);
+
+        // 3. `gum`-style cross-wall support projection: reindexing an `(i_4, i_6)`-only
+        // `hcomp` box under `i_1 = 0` and under `i_1 = 1` hits the exact same memoised entry!
+        let d4 = eng.dims.var(4);
+        let l4 = eng.mk_s1_loop(d4);
+        let g6_0 = eng.cofs.dim_eq0(6);
+        let s1_b = eng.mk_s1_base();
+        let shared_body = eng.mk_hcomp(
+            CubicalType::S1,
+            7,
+            vec![Wall {
+                guard: g6_0,
+                body: s1_b,
+            }],
+            l4,
+            CofId::TOP,
+        );
+        let mut imgs = (0..8).map(|v| eng.dims.var(v)).collect::<Vec<_>>();
+        imgs[4] = eng.dims.not_var(4);
+        let sub_flip4 = eng.dims.intern_sub(imgs);
+
+        let wall_i1_0 = eng.cofs.dim_eq0(1);
+        let wall_i1_1 = eng.cofs.dim_eq1(1);
+        let hits_before = eng.stats.reindex_memo_hits;
+        let r_on_0 = eng.reindex(shared_body, sub_flip4, wall_i1_0);
+        let r_on_1 = eng.reindex(shared_body, sub_flip4, wall_i1_1);
+        assert_eq!(r_on_0, r_on_1);
+        assert!(
+            eng.stats.reindex_memo_hits > hits_before,
+            "second wall with disjoint outer guard i_1=1 must hit the projected memo entry!"
+        );
+
+        // 4. Verify generator degree `ξ(Ω³ id_{S³}) = +1` and signed Brunerie `β₃ = -2`:
+        let d_i = eng.dims.var(0);
+        let d_j = eng.dims.var(1);
+        let loop_i = eng.mk_s1_loop(d_i);
+        let loop_j = eng.mk_s1_loop(d_j);
+        let s2_gen = eng.cup_s1_s1(loop_i, loop_j, 5);
+        assert_eq!(eng.degree_s2_surface(s2_gen, 0, 1), 1);
+
+        let north2 = eng.mk_susp_north(2);
+        let s3_gen = eng.susp_sigma(3, s2_gen, north2, 2, 7);
+        assert_eq!(eng.degree_s3(s3_gen, 0, 1, 2), 1);
+
+        let (_vid, beta3) = eng.eval_signed_brunerie_beta3();
+        assert_eq!(beta3, -2);
     }
 }
